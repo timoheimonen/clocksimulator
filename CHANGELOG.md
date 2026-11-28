@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.5 - 2026-11-28
+
+### Added
+- Added a note to the How to use help on both clocks and to the README explaining that timezone rules, including daylight saving time, come from the browser, so an outdated browser can show the wrong time for regions that changed their rules recently.
+
+### Fixed
+- Clocks set to another timezone with `tz` now switch to daylight saving or standard time at the exact moment of the change, on both the analog and digital clocks and their dashboards. Previously they could show the wrong hour for up to a minute after the change.
+- A clock set to another timezone also stays correct when the device clock is set backward across a daylight saving change.
+- Links with a `+` in a `tz` value, such as `?tz=Etc/GMT+7` or `?tz=+02:00`, and `tz` values padded with spaces, such as `?tz=UTC, America/Phoenix`, now show the intended timezone on both clocks instead of silently falling back to local time.
+
 ## 1.5.4 - 2026-11-10
 
 ### Changed

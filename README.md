@@ -57,6 +57,8 @@ https://clocksimulator.com/digital/?tz=UTC
 
 If the value is invalid or omitted, the clock falls back to your local timezone.
 
+Daylight saving time is applied automatically at the moment it changes. Clocksimulator.com has no timezone data of its own: it uses the timezone database built into your browser or operating system. If a region has changed its timezone rules recently and your browser has not been updated since, that region can be off, usually by one hour. Updating the browser or operating system fixes it.
+
 ## Multi-clock dashboard
 
 Show multiple clocks at once by separating timezones with commas:
