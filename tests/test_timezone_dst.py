@@ -3,7 +3,13 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import Page
 
-from tests.helpers import open_page, set_test_time
+from tests.helpers import (
+    install_test_clock,
+    navigate_clock_page,
+    open_page,
+    seed_local_storage,
+    set_test_time,
+)
 
 
 SPRING_DST_TIME = "2026-03-29T01:30:00Z"
@@ -551,6 +557,82 @@ def test_target_timezone_offset_follows_clock_set_backward(
     assert single_digital_state(page)["text"] == "03:00:01"
     update_after_time_change(page, "/digital/", "2026-03-08T08:59:59Z")
     assert single_digital_state(page)["text"] == "01:59:59"
+
+
+TZ_QUERY_CASES = [
+    pytest.param("Etc/GMT+7", "Etc/GMT+7", [("", "05:00:00")], id="raw-plus-in-name"),
+    pytest.param("+02:00", "+02:00", [("", "14:00:00")], id="raw-plus-offset"),
+    pytest.param(
+        "%20America/Phoenix", "America/Phoenix", [("", "05:00:00")], id="leading-space"
+    ),
+    pytest.param(
+        "America/Phoenix%20", "America/Phoenix", [("", "05:00:00")], id="trailing-space"
+    ),
+    pytest.param(
+        "UTC,%20America/Phoenix",
+        None,
+        [("UTC", "12:00:00"), ("Phoenix", "05:00:00")],
+        id="dashboard-space-after-comma",
+    ),
+    pytest.param(
+        "UTC,Etc/GMT+7",
+        None,
+        [("UTC", "12:00:00"), ("GMT+7", "05:00:00")],
+        id="dashboard-raw-plus",
+    ),
+    pytest.param(
+        "Etc/GMT%2B7", "Etc/GMT+7", [("", "05:00:00")], id="encoded-plus-unchanged"
+    ),
+    pytest.param("-07:00", "-07:00", [("", "05:00:00")], id="minus-offset-unchanged"),
+    pytest.param(
+        "America/New%20York", None, [("", "15:00:00")], id="inner-space-still-invalid"
+    ),
+    pytest.param(
+        "America/New+York", None, [("", "15:00:00")], id="inner-plus-still-invalid"
+    ),
+    pytest.param("02:00", None, [("", "15:00:00")], id="unsigned-offset-still-invalid"),
+]
+
+
+def expected_tz_query_title(path: str, zone: str | None, dashboard: bool) -> str:
+    if dashboard:
+        return "clocksimulator.com - Digital Dashboard" if path else "clocksimulator.com - Dashboard"
+    if zone is None:
+        kind = "Digital" if path else "Analog"
+        return "Fullscreen Online " + kind + " Clock | Clocksimulator"
+    return "clocksimulator.com - " + ("Digital - " if path else "") + zone
+
+
+@pytest.mark.cross_browser
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("", id="analog"),
+        pytest.param("/digital/", id="digital"),
+    ],
+)
+@pytest.mark.parametrize(("raw_query", "zone", "entries"), TZ_QUERY_CASES)
+def test_tz_query_whitespace_and_plus_handling(
+    helsinki_page: Page,
+    app_url: str,
+    path: str,
+    raw_query: str,
+    zone: str | None,
+    entries: list[tuple[str, str]],
+) -> None:
+    dashboard = len(entries) > 1
+    install_test_clock(helsinki_page, "2026-07-15T12:00:00Z")
+    seed_local_storage(helsinki_page, app_url)
+    navigate_clock_page(
+        helsinki_page,
+        app_url + (path or "/") + "?tz=" + raw_query,
+        len(entries),
+    )
+    assert clock_labels(helsinki_page, path, dashboard) == [
+        (name + ": " if name else "The time is ") + (value if path else value[:5])
+        for name, value in entries
+    ]
+    assert helsinki_page.title() == expected_tz_query_title(path, zone, dashboard)
 
 
 @pytest.mark.chromium_only

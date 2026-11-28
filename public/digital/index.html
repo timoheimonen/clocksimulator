@@ -2886,7 +2886,7 @@ clocksimulator.com/digital/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&a
       const params = new URLSearchParams(window.location.search);
       const hasParams = Boolean(params.toString());
       const tzParam = params.get('tz');
-      const tzList = tzParam ? tzParam.split(',').filter(Boolean) : [];
+      const tzList = tzParam ? tzParam.split(',').map(normalizeTimezone).filter(Boolean) : [];
       const validTimezones = tzList.filter(isValidTimezone);
       const dashboardMode = validTimezones.length > 1;
       const timezone = validTimezones.length >= 1 ? validTimezones[0] : null;
@@ -3009,6 +3009,10 @@ clocksimulator.com/digital/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&a
           new Intl.DateTimeFormat(undefined, { timeZone: tz });
           return true;
         } catch (e) { return false; }
+      }
+
+      function normalizeTimezone(value) {
+        return value.replace(/^\s+(?=\d)/, '+').trim().replace(/ /g, '+');
       }
 
       function partsToUtc(formatter, now) {

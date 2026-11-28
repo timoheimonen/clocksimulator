@@ -96,6 +96,8 @@ The browser's default timezone is UTC. The default fixed test time is `2026-01-0
 
 The offset matrix includes `America/St_Johns`, `Pacific/Kiritimati`, `Pacific/Pago_Pago`, `Asia/Kathmandu`, and the 30-minute `Australia/Lord_Howe` DST transition.
 
+Each `tz` entry is normalized before validation: surrounding whitespace is removed and a space left by a raw `+` in the URL is read as `+`, so `?tz=Etc/GMT+7`, `?tz=+02:00` and `?tz=UTC, America/Phoenix` resolve. Entries without whitespace pass through unchanged, and entries that are still invalid fall back as before.
+
 ## Persisted-state contracts
 
 - Unknown fields in the shared settings object are preserved on every write.
