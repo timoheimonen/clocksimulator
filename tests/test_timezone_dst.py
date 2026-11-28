@@ -141,6 +141,48 @@ def update_after_time_change(page: Page, path: str, fixed_time: str) -> None:
         page.clock.run_for(20)
 
 
+def clock_labels(page: Page, path: str, dashboard: bool) -> list[str]:
+    if path:
+        selector = ".digital-grid .digital-cell" if dashboard else "#digitalContainer"
+    else:
+        selector = ".clock-grid .clock-cell svg" if dashboard else "#clock"
+    return page.evaluate(
+        """selector => Array.from(document.querySelectorAll(selector)).map(
+            element => element.getAttribute('aria-label')
+        )""",
+        selector,
+    )
+
+
+def expected_clock_labels(path: str, dashboard: bool, times: dict[str, str]) -> list[str]:
+    shown = {zone: value if path else value[:5] for zone, value in times.items()}
+    if dashboard:
+        return [zone + ": " + shown[zone] for zone in ("Phoenix", "Denver")]
+    return ["The time is " + shown["Denver"]]
+
+
+def wait_for_analog_minute_hands(page: Page, dashboard: bool, expected: str) -> None:
+    selector = ".clock-grid .minute-hand" if dashboard else "#minuteHand"
+    page.wait_for_function(
+        """([selector, expected]) => {
+            const hands = Array.from(document.querySelectorAll(selector));
+            return hands.length > 0 && hands.every(hand => hand.style.transform === expected);
+        }""",
+        arg=[selector, expected],
+    )
+
+
+def analog_hand_transforms(page: Page, dashboard: bool) -> list[dict[str, str]]:
+    selector = ".clock-grid .clock-cell" if dashboard else ".clock-container"
+    return page.evaluate(
+        """selector => Array.from(document.querySelectorAll(selector)).map(container => ({
+            hour: container.querySelector('.hour-hand').style.transform,
+            minute: container.querySelector('.minute-hand').style.transform
+        }))""",
+        selector,
+    )
+
+
 def analog_daynight_state(page: Page, dashboard: bool) -> list[dict[str, object]]:
     selector = ".clock-grid .clock-cell" if dashboard else ".clock-container"
     return page.evaluate(
@@ -431,8 +473,90 @@ def test_target_timezone_dst_changes_without_reload(
         }
 
 
+DENVER_DST_BOUNDARIES = [
+    pytest.param(
+        "2026-03-08T08:59:59Z",
+        "2026-03-08T09:00:01Z",
+        {
+            "initial": {"Phoenix": "01:59:59", "Denver": "01:59:59"},
+            "final": {"Phoenix": "02:00:01", "Denver": "03:00:01"},
+            "finalHour": {"Phoenix": "rotate(60deg)", "Denver": "rotate(90deg)"},
+        },
+        id="spring-forward",
+    ),
+    pytest.param(
+        "2026-11-01T07:59:59Z",
+        "2026-11-01T08:00:01Z",
+        {
+            "initial": {"Phoenix": "00:59:59", "Denver": "01:59:59"},
+            "final": {"Phoenix": "01:00:01", "Denver": "01:00:01"},
+            "finalHour": {"Phoenix": "rotate(30deg)", "Denver": "rotate(30deg)"},
+        },
+        id="fall-back",
+    ),
+]
+
+
+@pytest.mark.cross_browser
+@pytest.mark.parametrize(
+    ("path", "dashboard"),
+    [
+        pytest.param("", False, id="analog-single"),
+        pytest.param("", True, id="analog-dashboard"),
+        pytest.param("/digital/", False, id="digital-single"),
+        pytest.param("/digital/", True, id="digital-dashboard"),
+    ],
+)
+@pytest.mark.parametrize(("initial_time", "final_time", "expected"), DENVER_DST_BOUNDARIES)
+def test_target_timezone_dst_applies_at_transition_instant(
+    page: Page,
+    app_url: str,
+    path: str,
+    dashboard: bool,
+    initial_time: str,
+    final_time: str,
+    expected: dict[str, dict[str, str]],
+) -> None:
+    zones = ("Phoenix", "Denver") if dashboard else ("Denver",)
+    params = {"tz": ",".join("America/" + zone for zone in zones)}
+    open_page(page, app_url, params, path=path, fixed_time=initial_time)
+    assert clock_labels(page, path, dashboard) == expected_clock_labels(
+        path, dashboard, expected["initial"]
+    )
+
+    update_after_time_change(page, path, final_time)
+
+    if not path:
+        wait_for_analog_minute_hands(page, dashboard, "rotate(0.1deg)")
+        assert analog_hand_transforms(page, dashboard) == [
+            {"hour": expected["finalHour"][zone], "minute": "rotate(0.1deg)"}
+            for zone in zones
+        ]
+    assert clock_labels(page, path, dashboard) == expected_clock_labels(
+        path, dashboard, expected["final"]
+    )
+
+
+@pytest.mark.cross_browser
+def test_target_timezone_offset_follows_clock_set_backward(
+    page: Page, app_url: str
+) -> None:
+    open_page(
+        page,
+        app_url,
+        {"tz": "America/Denver"},
+        path="/digital/",
+        fixed_time="2026-03-08T09:00:01Z",
+    )
+    assert single_digital_state(page)["text"] == "03:00:01"
+    update_after_time_change(page, "/digital/", "2026-03-08T08:59:59Z")
+    assert single_digital_state(page)["text"] == "01:59:59"
+
+
 @pytest.mark.chromium_only
-def test_timezone_offset_recalculated_at_60000ms_sla(page: Page, app_url: str) -> None:
+def test_timezone_offset_recalculated_when_utc_minute_changes(
+    page: Page, app_url: str
+) -> None:
     page.add_init_script("""
         window.__offsetFormatToPartsCalls = 0;
         const originalFormatToParts = Intl.DateTimeFormat.prototype.formatToParts;
@@ -445,7 +569,7 @@ def test_timezone_offset_recalculated_at_60000ms_sla(page: Page, app_url: str) -
         page,
         app_url,
         {"tz": "UTC,America/New_York"},
-        fixed_time="2026-02-01T12:00:00Z",
+        fixed_time="2026-02-01T12:00:30Z",
     )
     initial_calls = page.evaluate("() => window.__offsetFormatToPartsCalls")
     assert initial_calls >= 2
@@ -461,6 +585,11 @@ def test_timezone_offset_recalculated_at_60000ms_sla(page: Page, app_url: str) -
         }
         requestAnimationFrame(nextFrame);
     })""")
+    assert page.evaluate("() => window.__offsetFormatToPartsCalls") == initial_calls
+    update_after_time_change(page, "", "2026-02-01T12:00:59Z")
+    page.wait_for_function("""() => Array.from(
+        document.querySelectorAll('.clock-grid .second-hand')
+    ).every(hand => hand.style.getPropertyValue('--second-angle') === '354deg')""")
     assert page.evaluate("() => window.__offsetFormatToPartsCalls") == initial_calls
     update_after_time_change(page, "", "2026-02-01T12:01:00Z")
     page.wait_for_function(

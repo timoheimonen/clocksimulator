@@ -45,7 +45,7 @@ SOFTWARE.
   <meta name="twitter:description"
     content="Free online analog clock for fullscreen display, OBS embeds and timezone dashboards. No ads, no tracking, works offline as a lightweight PWA.">
   <meta name="twitter:image" content="https://clocksimulator.com/og-image.png" />
-  <meta name="version" content="1.5.4">
+  <meta name="version" content="1.5.5">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta name="theme-color" content="#000000">
@@ -3083,16 +3083,17 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
         return tzTimeUtc - (now.getTime() - now.getMilliseconds());
       }
 
+      let lastOffsetCalcMinute = Math.floor(Date.now() / OFFSET_RECALC_MS);
       let tzOffset = timezone ? computeTzOffset(timezone) : 0;
-      let lastOffsetCalc = Date.now();
 
       function getTime() {
         const now = new Date();
         const nowMs = now.getTime();
         if (timezone) {
-          if (nowMs - lastOffsetCalc >= OFFSET_RECALC_MS) {
+          const calcMinute = Math.floor(nowMs / OFFSET_RECALC_MS);
+          if (calcMinute !== lastOffsetCalcMinute) {
             tzOffset = computeTzOffset(timezone);
-            lastOffsetCalc = nowMs;
+            lastOffsetCalcMinute = calcMinute;
           }
           const adj = new Date(nowMs + tzOffset);
           return {
@@ -3263,8 +3264,8 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
           label.textContent = displayName;
           cell.appendChild(label);
 
+          let lastCalcMinute = Math.floor(Date.now() / OFFSET_RECALC_MS);
           let offset = computeTzOffset(tz);
-          let lastCalc = Date.now();
 
           return {
             el: cell,
@@ -3278,9 +3279,10 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
             moonIcon: svgClone.querySelector('.moon-icon'),
             getTime: function (now) {
               const nowMs = now.getTime();
-              if (nowMs - lastCalc >= OFFSET_RECALC_MS) {
+              const calcMinute = Math.floor(nowMs / OFFSET_RECALC_MS);
+              if (calcMinute !== lastCalcMinute) {
                 offset = computeTzOffset(tz);
-                lastCalc = nowMs;
+                lastCalcMinute = calcMinute;
               }
               const adj = new Date(nowMs + offset);
               return {

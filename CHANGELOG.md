@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.5 - 2026-11-28
+
+### Fixed
+- Clocks set to another timezone with `tz` now switch to daylight saving or standard time at the exact moment of the change, on both the analog and digital clocks and their dashboards. Previously they could show the wrong hour for up to a minute after the change.
+- A clock set to another timezone also stays correct when the device clock is set backward across a daylight saving change.
+
 ## 1.5.4 - 2026-11-10
 
 ### Changed

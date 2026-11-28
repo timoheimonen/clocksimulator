@@ -92,7 +92,7 @@ Unexpected `pageerror` and `console.error` events fail teardown. A test that int
 
 ## Time contracts
 
-The browser's default timezone is UTC. The default fixed test time is `2026-01-01T12:00:00Z`. DST tests cross the exact 2026 New York spring and fall transitions within one page session. The target-timezone offset must be recalculated on the first update at or after 60,000 ms. Day is `[06:00, 18:00)` in the target timezone.
+The browser's default timezone is UTC. The default fixed test time is `2026-01-01T12:00:00Z`. DST tests cross the exact 2026 New York spring and fall transitions within one page session. The target-timezone offset must be recalculated on the first update after the UTC minute changes, so a target-zone DST transition applies at the transition instant; it must not be recalculated again within the same UTC minute. Day is `[06:00, 18:00)` in the target timezone.
 
 The offset matrix includes `America/St_Johns`, `Pacific/Kiritimati`, `Pacific/Pago_Pago`, `Asia/Kathmandu`, and the 30-minute `Australia/Lord_Howe` DST transition.
 
