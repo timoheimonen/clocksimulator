@@ -45,7 +45,7 @@ SOFTWARE.
   <meta name="twitter:description"
     content="Free online analog clock for fullscreen display, OBS embeds and timezone dashboards. No ads, no tracking, works offline as a lightweight PWA.">
   <meta name="twitter:image" content="https://clocksimulator.com/og-image.png" />
-  <meta name="version" content="1.5.4">
+  <meta name="version" content="1.5.5">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta name="theme-color" content="#000000">
@@ -2795,6 +2795,8 @@ SOFTWARE.
         <pre tabindex="0" role="region" aria-label="Timezone URL examples">clocksimulator.com/?tz=America/New_York
 clocksimulator.com/?tz=Europe/London
 clocksimulator.com/?tz=Asia/Tokyo</pre>
+        <p>Daylight saving time is applied automatically. Timezone rules come from your browser, so an
+          outdated browser can show the wrong time for regions that changed their rules recently.</p>
       </section>
       <section class="help-section">
         <h3 id="helpDashboard" tabindex="-1">Multi-clock dashboard</h3>
@@ -2960,9 +2962,13 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
         } catch (e) { return false; }
       }
 
+      function normalizeTimezone(value) {
+        return value.replace(/^\s+(?=\d)/, '+').trim().replace(/ /g, '+');
+      }
+
       const params = new URLSearchParams(window.location.search);
       const tzParam = params.get('tz');
-      const tzList = tzParam ? tzParam.split(',').filter(Boolean) : [];
+      const tzList = tzParam ? tzParam.split(',').map(normalizeTimezone).filter(Boolean) : [];
       const validTimezones = tzList.filter(isValidTimezone);
       const dashboardMode = validTimezones.length > 1;
       const timezone = validTimezones.length >= 1 ? validTimezones[0] : null;
@@ -3083,16 +3089,17 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
         return tzTimeUtc - (now.getTime() - now.getMilliseconds());
       }
 
+      let lastOffsetCalcMinute = Math.floor(Date.now() / OFFSET_RECALC_MS);
       let tzOffset = timezone ? computeTzOffset(timezone) : 0;
-      let lastOffsetCalc = Date.now();
 
       function getTime() {
         const now = new Date();
         const nowMs = now.getTime();
         if (timezone) {
-          if (nowMs - lastOffsetCalc >= OFFSET_RECALC_MS) {
+          const calcMinute = Math.floor(nowMs / OFFSET_RECALC_MS);
+          if (calcMinute !== lastOffsetCalcMinute) {
             tzOffset = computeTzOffset(timezone);
-            lastOffsetCalc = nowMs;
+            lastOffsetCalcMinute = calcMinute;
           }
           const adj = new Date(nowMs + tzOffset);
           return {
@@ -3263,8 +3270,8 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
           label.textContent = displayName;
           cell.appendChild(label);
 
+          let lastCalcMinute = Math.floor(Date.now() / OFFSET_RECALC_MS);
           let offset = computeTzOffset(tz);
-          let lastCalc = Date.now();
 
           return {
             el: cell,
@@ -3278,9 +3285,10 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
             moonIcon: svgClone.querySelector('.moon-icon'),
             getTime: function (now) {
               const nowMs = now.getTime();
-              if (nowMs - lastCalc >= OFFSET_RECALC_MS) {
+              const calcMinute = Math.floor(nowMs / OFFSET_RECALC_MS);
+              if (calcMinute !== lastCalcMinute) {
                 offset = computeTzOffset(tz);
-                lastCalc = nowMs;
+                lastCalcMinute = calcMinute;
               }
               const adj = new Date(nowMs + offset);
               return {
