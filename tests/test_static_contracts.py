@@ -25,8 +25,13 @@ class HeadMetadataParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.in_head = False
+        self.in_title = False
+        self._title_chunks: list[str] = []
+        self.titles: list[str] = []
         self.canonical_urls: list[str] = []
         self.versions: list[str] = []
+        self.meta_names: dict[str, list[str]] = {}
+        self.meta_properties: dict[str, list[str]] = {}
         self.misplaced_canonical_urls: list[str] = []
         self.misplaced_versions: list[str] = []
 
@@ -35,6 +40,10 @@ class HeadMetadataParser(HTMLParser):
     ) -> None:
         if tag.casefold() == "head":
             self.in_head = True
+            return
+        if tag.casefold() == "title" and self.in_head:
+            self.in_title = True
+            self._title_chunks = []
             return
         attributes = dict(attrs)
         if tag.casefold() == "link":
@@ -50,13 +59,28 @@ class HeadMetadataParser(HTMLParser):
                     target.append(href)
         if tag.casefold() == "meta":
             name = attributes.get("name") or ""
+            prop = attributes.get("property") or ""
+            content = attributes.get("content")
             if name.casefold() == "version":
-                content = attributes.get("content")
                 if content is not None:
                     target = self.versions if self.in_head else self.misplaced_versions
                     target.append(content)
+            if self.in_head and content is not None:
+                if name:
+                    self.meta_names.setdefault(name.casefold(), []).append(content)
+                if prop:
+                    self.meta_properties.setdefault(prop.casefold(), []).append(content)
+
+    def handle_data(self, data: str) -> None:
+        if self.in_title:
+            self._title_chunks.append(data)
 
     def handle_endtag(self, tag: str) -> None:
+        if tag.casefold() == "title" and self.in_title:
+            self.titles.append("".join(self._title_chunks).strip())
+            self.in_title = False
+            self._title_chunks = []
+            return
         if tag.casefold() == "head":
             self.in_head = False
 
@@ -160,3 +184,43 @@ def test_canonical_sitemap_and_robots_are_consistent() -> None:
     assert sitemap_directives == [SITE_ORIGIN + "/sitemap.xml"], (
         "robots.txt must point to the canonical sitemap URL exactly once"
     )
+
+
+def test_brand_metadata_and_manifest_use_clocksimulator_com() -> None:
+    analog_metadata = parse_head_metadata(PUBLIC_ROOT / "index.html")
+    assert analog_metadata.titles == ["Fullscreen Online Analog Clock | Clocksimulator.com"]
+    assert analog_metadata.meta_properties.get("og:title") == [
+        "Fullscreen Online Analog Clock | Clocksimulator.com"
+    ]
+    assert analog_metadata.meta_names.get("twitter:title") == [
+        "Fullscreen Online Analog Clock | Clocksimulator.com"
+    ]
+    assert analog_metadata.meta_properties.get("og:site_name") == ["clocksimulator.com"]
+    analog_keywords = [
+        item.strip() for item in analog_metadata.meta_names.get("keywords", [""])[0].split(",")
+    ]
+    assert "clocksimulator.com" in analog_keywords
+
+    digital_metadata = parse_head_metadata(PUBLIC_ROOT / "digital" / "index.html")
+    assert digital_metadata.titles == ["Fullscreen Online Digital Clock | Clocksimulator.com"]
+    assert digital_metadata.meta_properties.get("og:title") == [
+        "Fullscreen Online Digital Clock | Clocksimulator.com"
+    ]
+    assert digital_metadata.meta_names.get("twitter:title") == [
+        "Fullscreen Online Digital Clock | Clocksimulator.com"
+    ]
+    assert digital_metadata.meta_properties.get("og:site_name") == ["clocksimulator.com"]
+    digital_keywords = [
+        item.strip() for item in digital_metadata.meta_names.get("keywords", [""])[0].split(",")
+    ]
+    assert "clocksimulator.com" in digital_keywords
+
+    privacy_metadata = parse_head_metadata(PUBLIC_ROOT / "privacy.html")
+    assert privacy_metadata.titles == ["Privacy Policy - clocksimulator.com"]
+
+    tos_metadata = parse_head_metadata(PUBLIC_ROOT / "TOS.html")
+    assert tos_metadata.titles == ["Terms of Service - clocksimulator.com"]
+
+    manifest = json.loads((PUBLIC_ROOT / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest.get("name") == "Clocksimulator.com"
+    assert manifest.get("short_name") == "Clocksimulator.com"

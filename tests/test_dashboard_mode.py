@@ -191,7 +191,7 @@ def test_dashboard_mixed_valid_invalid_timezones_keep_order_and_time(
         ),
         pytest.param(
             "Fake/One,Fake/Two",
-            "Fullscreen Online Analog Clock | Clocksimulator",
+            "Fullscreen Online Analog Clock | Clocksimulator.com",
             "The time is 12:00",
             id="all-invalid",
         ),

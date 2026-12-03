@@ -1,4 +1,4 @@
-const CACHE_NAME = 'clocksimulator-v1.5.5';
+const CACHE_NAME = 'clocksimulator-v1.5.6';
 const ASSETS = [
   '/',
   '/digital/',

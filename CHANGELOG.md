@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.6 - 2026-12-03
+
+### Changed
+- Updated remaining brand references to Clocksimulator.com / clocksimulator.com across the analog and digital page titles, metadata, PWA manifest, Privacy Policy, and project documentation.
+
 ## 1.5.5 - 2026-11-28
 
 ### Added
