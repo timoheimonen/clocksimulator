@@ -1,4 +1,4 @@
-# Testing clocksimulator
+# Testing clocksimulator.com
 
 The test suite is a release gate for the analog and digital applications, not a source-code string checker. It verifies rendered time, URL contracts, browser API lifecycles, accessibility, offline behavior, and Cloudflare routing.
 
