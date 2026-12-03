@@ -10,7 +10,7 @@ usage() {
   cat <<'EOF'
 Usage: ./run_release_tests.sh [options]
 
-Run the complete local clocksimulator release test matrix.
+Run the complete local clocksimulator.com release test matrix.
 
 Options:
   --seed VALUE       Reuse an explicit non-negative pytest-randomly seed.
@@ -111,7 +111,7 @@ else
   trace_root="$(mktemp -d "${trace_root%/}/clocksimulator-release.XXXXXX")"
 fi
 
-printf 'Clocksimulator release test matrix\n'
+printf 'Clocksimulator.com release test matrix\n'
 printf 'Seed: %s\n' "$seed"
 if [ "$dry_run" = false ]; then
   printf 'Failure traces: %s\n' "$trace_root"

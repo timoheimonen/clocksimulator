@@ -1,7 +1,7 @@
 {
   "id": "/",
   "name": "Clocksimulator.com",
-  "short_name": "Clocksimulator",
+  "short_name": "Clocksimulator.com",
   "lang": "en",
   "dir": "ltr",
   "description": "Online analog clock with timezone support, dark and light themes, and embeddable options.",

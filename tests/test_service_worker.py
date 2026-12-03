@@ -267,21 +267,21 @@ def test_non_ok_runtime_network_response_does_not_create_cache_entry(
         ),
         pytest.param(
             "/digital/",
-            "Fullscreen Online Digital Clock | Clocksimulator",
+            "Fullscreen Online Digital Clock | Clocksimulator.com",
             "#digitalTime",
             None,
             id="digital-root",
         ),
         pytest.param(
             "/digital",
-            "Fullscreen Online Digital Clock | Clocksimulator",
+            "Fullscreen Online Digital Clock | Clocksimulator.com",
             "#digitalTime",
             None,
             id="digital-without-trailing-slash",
         ),
         pytest.param(
             "/digital/unknown",
-            "Fullscreen Online Digital Clock | Clocksimulator",
+            "Fullscreen Online Digital Clock | Clocksimulator.com",
             "#digitalTime",
             None,
             id="digital-descendant-fallback",
@@ -302,7 +302,7 @@ def test_non_ok_runtime_network_response_does_not_create_cache_entry(
         ),
         pytest.param(
             "/unknown-offline-route",
-            "Fullscreen Online Analog Clock | Clocksimulator",
+            "Fullscreen Online Analog Clock | Clocksimulator.com",
             "#clock",
             None,
             id="unknown-route-root-fallback",

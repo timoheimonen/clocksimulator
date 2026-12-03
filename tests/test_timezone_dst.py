@@ -599,7 +599,7 @@ def expected_tz_query_title(path: str, zone: str | None, dashboard: bool) -> str
         return "clocksimulator.com - Digital Dashboard" if path else "clocksimulator.com - Dashboard"
     if zone is None:
         kind = "Digital" if path else "Analog"
-        return "Fullscreen Online " + kind + " Clock | Clocksimulator"
+        return "Fullscreen Online " + kind + " Clock | Clocksimulator.com"
     return "clocksimulator.com - " + ("Digital - " if path else "") + zone
 
 
