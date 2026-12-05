@@ -1,3 +1,21 @@
 /*
   Content-Security-Policy: frame-ancestors *;
   Access-Control-Allow-Origin: *
+
+/sw.js
+  Cache-Control: no-cache
+
+/manifest.json
+  Cache-Control: public, max-age=3600
+
+/android-chrome-192x192.png
+  Cache-Control: public, max-age=604800
+
+/android-chrome-512x512.png
+  Cache-Control: public, max-age=604800
+
+/apple-touch-icon.png
+  Cache-Control: public, max-age=604800
+
+/og-image.png
+  Cache-Control: public, max-age=604800

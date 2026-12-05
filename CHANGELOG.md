@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.7 - 2026-12-05
+
+### Changed
+- Digital clocks and dashboards now recalculate time text sizing only when the viewport size or formatted time layout changes, instead of every second.
+- Analog dashboards and clocks with shadows disabled now animate a smooth second hand with CSS instead of a 30 fps JavaScript loop, and clock hand transforms are updated only when their angle changes.
+- Menu tile hover glow and tilt updates now run on animation frames with batched layout reads to avoid layout thrashing.
+- Closed menus and dialogs skip rendering while hidden, and embed and dashboard preview frames are created only when their dialog is opened.
+- Both clock pages now use native `100dvh` viewport height where supported, defer service worker registration until page load (and skip it in embed mode), bound runtime cache growth, and set explicit `Cache-Control` headers for static assets.
+
 ## 1.5.6 - 2026-12-03
 
 ### Changed
