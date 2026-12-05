@@ -259,8 +259,8 @@ def expected_clock_count(params: dict[str, str] | None) -> int:
 def wait_for_clock_ready(page: Page, expected_count: int = 1) -> None:
     page.wait_for_function(
         """expectedCount => {
-            const appHeightReady = document.documentElement.style
-                .getPropertyValue('--app-height') !== '';
+            const appHeightReady = (window.CSS && typeof CSS.supports === 'function' && CSS.supports('height', '100dvh')) ||
+                document.documentElement.style.getPropertyValue('--app-height') !== '';
             if (!appHeightReady) return false;
 
             const analogGrid = document.querySelector('.clock-grid');

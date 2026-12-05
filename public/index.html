@@ -45,7 +45,7 @@ SOFTWARE.
   <meta name="twitter:description"
     content="Free online analog clock for fullscreen display, OBS embeds and timezone dashboards. No ads, no tracking, works offline as a lightweight PWA.">
   <meta name="twitter:image" content="https://clocksimulator.com/og-image.png" />
-  <meta name="version" content="1.5.6">
+  <meta name="version" content="1.5.7">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta name="theme-color" content="#000000">
@@ -74,14 +74,49 @@ SOFTWARE.
     .second-hand {
       transform: rotate(var(--second-angle));
       transform-origin: 100px 100px;
+    }
+
+    .second-hand.smooth-sweep-a,
+    .second-hand.smooth-sweep-b {
       will-change: transform;
+      animation-duration: 60s;
+      animation-timing-function: linear;
+      animation-iteration-count: infinite;
+      animation-delay: var(--second-sweep-delay, 0s);
+    }
+
+    .second-hand.smooth-sweep-a {
+      animation-name: second-hand-sweep-a;
+    }
+
+    .second-hand.smooth-sweep-b {
+      animation-name: second-hand-sweep-b;
+    }
+
+    @keyframes second-hand-sweep-a {
+      from {
+        transform: rotate(0deg);
+      }
+
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    @keyframes second-hand-sweep-b {
+      from {
+        transform: rotate(0deg);
+      }
+
+      to {
+        transform: rotate(360deg);
+      }
     }
 
     .hour-hand,
     .minute-hand {
       transform-origin: 100px 100px;
       transform-box: view-box;
-      will-change: transform;
     }
 
     html.dark-mode {
@@ -154,6 +189,7 @@ SOFTWARE.
       display: flex;
       align-items: center;
       justify-content: center;
+      height: 100vh;
       height: var(--app-height, 100dvh);
       width: 100vw;
       overflow: hidden;
@@ -380,7 +416,8 @@ SOFTWARE.
       height: 100%;
     }
 
-    body.embed-mode .toggle-wrapper {
+    body.embed-mode .toggle-wrapper,
+    body.embed-mode .overlay {
       display: none !important;
     }
 
@@ -395,6 +432,7 @@ SOFTWARE.
       gap: 2vmin;
       padding: 2vmin;
       width: 100vw;
+      height: 100vh;
       height: var(--app-height, 100dvh);
       transition: transform 10s ease-in-out;
     }
@@ -410,6 +448,7 @@ SOFTWARE.
       justify-content: center;
       min-width: 0;
       min-height: 0;
+      contain: layout style;
     }
 
     .clock-cell svg {
@@ -619,9 +658,16 @@ SOFTWARE.
       pointer-events: none;
       transform: translateY(-8px) scale(0.96);
       transform-origin: var(--menu-origin-x, 24px) -10px;
-      transition: opacity 0.18s ease, transform 0.3s var(--ui-ease-out), visibility 0s linear 0.3s;
+      transition: opacity 0.18s ease, transform 0.3s var(--ui-ease-out), visibility 0s linear 0.3s, content-visibility 0s linear 0.3s;
+      transition-behavior: allow-discrete;
       -webkit-user-select: text;
       user-select: text;
+    }
+
+    @supports (content-visibility: hidden) {
+      .about-bubble:not(.visible) {
+        content-visibility: hidden;
+      }
     }
 
     .about-bubble.visible {
@@ -1063,9 +1109,14 @@ SOFTWARE.
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transition: opacity 0.25s ease, visibility 0s linear 0.25s, backdrop-filter 0.4s ease;
-      -webkit-backdrop-filter: blur(0px);
-      backdrop-filter: blur(0px);
+      transition: opacity 0.25s ease, visibility 0s linear 0.25s, content-visibility 0s linear 0.25s;
+      transition-behavior: allow-discrete;
+    }
+
+    @supports (content-visibility: hidden) {
+      .overlay:not(.visible) {
+        content-visibility: hidden;
+      }
     }
 
     .overlay.visible {
@@ -1086,6 +1137,7 @@ SOFTWARE.
       overscroll-behavior: contain;
       scrollbar-width: thin;
       container-type: inline-size;
+      contain: layout style paint;
       padding: 0 24px 24px;
       border: 1px solid var(--ui-line);
       border-radius: 22px;
@@ -2163,7 +2215,9 @@ SOFTWARE.
 
       .menu-logo-hand,
       .preview-live-dot::after,
-      .embed-field select::picker(select) {
+      .embed-field select::picker(select),
+      .second-hand.smooth-sweep-a,
+      .second-hand.smooth-sweep-b {
         animation: none;
         transition: none;
       }
@@ -2571,9 +2625,7 @@ SOFTWARE.
             <span class="preview-label"><span class="preview-live-dot" aria-hidden="true"></span>Live preview</span>
             <span class="preview-meta" id="embedPreviewMeta" aria-hidden="true"></span>
           </div>
-          <div class="embed-preview-wrap">
-            <iframe id="embedPreview" width="120" height="120" title="Clock preview" tabindex="-1"></iframe>
-          </div>
+          <div class="embed-preview-wrap" id="embedPreviewWrap"></div>
           <div class="embed-code-wrap">
             <div class="code-card-head" aria-hidden="true"><span class="code-card-dots"><span></span></span>embed.html</div>
             <textarea class="embed-code" id="embedCode" readonly rows="4" aria-label="Embed code" spellcheck="false"></textarea>
@@ -2695,8 +2747,7 @@ SOFTWARE.
             <span class="preview-label"><span class="preview-live-dot" aria-hidden="true"></span>Live preview</span>
             <span class="preview-meta" id="dashboardPreviewMeta" aria-hidden="true"></span>
           </div>
-          <div class="embed-preview-wrap dashboard-preview-wrap is-empty">
-            <iframe id="dashboardPreview" width="280" height="160" title="Dashboard preview" tabindex="-1"></iframe>
+          <div class="embed-preview-wrap dashboard-preview-wrap is-empty" id="dashboardPreviewWrap">
             <div class="preview-empty" aria-hidden="true">
               <svg viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <rect x="3" y="3" width="6" height="6" rx="1.5" stroke="currentColor" stroke-width="1.2" />
@@ -2930,11 +2981,21 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
       const COPY_FEEDBACK_MS = 1500;
       const FAVICON_UPDATE_MS = 60000;
 
-      function setAppHeight() {
-        document.documentElement.style.setProperty('--app-height', window.innerHeight + 'px');
+      const supportsDvh = Boolean(window.CSS && typeof CSS.supports === 'function' && CSS.supports('height', '100dvh'));
+      if (!supportsDvh) {
+        let resizeRaf = 0;
+        function setAppHeight() {
+          document.documentElement.style.setProperty('--app-height', window.innerHeight + 'px');
+        }
+        window.addEventListener('resize', function () {
+          if (resizeRaf) return;
+          resizeRaf = requestAnimationFrame(function () {
+            resizeRaf = 0;
+            setAppHeight();
+          });
+        });
+        setAppHeight();
       }
-      window.addEventListener('resize', setAppHeight);
-      setAppHeight();
 
       const ticksGroup = document.getElementById('ticks');
       const numbersGroup = document.getElementById('numbers');
@@ -3224,6 +3285,8 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
           clearTimeout(clockUpdateTimer);
           clockUpdateTimer = 0;
           requestAnimationFrame(updateClock);
+        } else if (useCssSmoothSweep() !== cssSmoothActive) {
+          requestAnimationFrame(updateClock);
         }
       });
 
@@ -3278,6 +3341,8 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
             svg: svgClone,
             displayName: displayName,
             lastMinute: -1,
+            lastHourTransform: '',
+            lastMinuteTransform: '',
             hourHand: svgClone.querySelector('.hour-hand'),
             minuteHand: svgClone.querySelector('.minute-hand'),
             secondHand: svgClone.querySelector('.second-hand'),
@@ -3310,12 +3375,67 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
       let lastAriaMinute = -1;
       let lastDayNightSecond = -1;
       const clockSvg = document.getElementById('clock');
+      const timeAnnounce = document.getElementById('timeAnnounce');
       const secondAngleHands = dashboardMode
         ? clocks.map(function (c) { return c.secondHand; })
         : [secondHand];
       let lastSecondAngle = '';
+      let lastHourTransform = '';
+      let lastMinuteTransform = '';
       let clockUpdateTimer = 0;
       let lastSmoothFrame = -Infinity;
+      let cssSmoothActive = false;
+      let cssSmoothVariant = false;
+      let cssSmoothAnchorSec = 0;
+      let cssSmoothStartPerf = 0;
+      let cssSmoothNeedsResync = false;
+
+      function useCssSmoothSweep() {
+        return !secondsHidden && !secondModeTick && !shadowsEnabled;
+      }
+
+      function syncCssSmoothSweep(now, forceRestart) {
+        const elapsedSec = now.getSeconds() + now.getMilliseconds() / 1000;
+        if (!forceRestart && cssSmoothActive) {
+          const expected = (cssSmoothAnchorSec + (performance.now() - cssSmoothStartPerf) / 1000) % 60;
+          const rawDiff = Math.abs(elapsedSec - expected);
+          const diff = Math.min(rawDiff, 60 - rawDiff);
+          if (diff < 0.15) return;
+        }
+        cssSmoothVariant = !cssSmoothVariant;
+        const activeClass = cssSmoothVariant ? 'smooth-sweep-a' : 'smooth-sweep-b';
+        const inactiveClass = cssSmoothVariant ? 'smooth-sweep-b' : 'smooth-sweep-a';
+        const angleVal = (elapsedSec * 6) + 'deg';
+        const delayVal = '-' + elapsedSec.toFixed(3) + 's';
+        for (let i = 0; i < secondAngleHands.length; i++) {
+          const hand = secondAngleHands[i];
+          hand.style.setProperty('--second-angle', angleVal);
+          hand.style.setProperty('--second-sweep-delay', delayVal);
+          hand.classList.remove(inactiveClass);
+          hand.classList.add(activeClass);
+        }
+        cssSmoothActive = true;
+        cssSmoothAnchorSec = elapsedSec;
+        cssSmoothStartPerf = performance.now();
+        lastSecondAngle = angleVal;
+      }
+
+      function clearCssSmoothSweep() {
+        if (!cssSmoothActive) return;
+        for (let i = 0; i < secondAngleHands.length; i++) {
+          const hand = secondAngleHands[i];
+          hand.classList.remove('smooth-sweep-a', 'smooth-sweep-b');
+          hand.style.removeProperty('--second-sweep-delay');
+        }
+        cssSmoothActive = false;
+        lastSecondAngle = '';
+      }
+
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && cssSmoothActive) {
+          cssSmoothNeedsResync = true;
+        }
+      });
 
       function updateShadowOffset(shadow, angle) {
         if (angle === shadow.angle) return;
@@ -3327,7 +3447,7 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
 
       function needsEveryFrame(millis) {
         if (secondsHidden) return false;
-        if (!secondModeTick) return true;
+        if (!secondModeTick) return !useCssSmoothSweep();
         return millis < TICK_BOUNCE_MS && !dashboardMode;
       }
 
@@ -3335,6 +3455,7 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
         if (document.hidden) {
           document.addEventListener('visibilitychange', function resume() {
             document.removeEventListener('visibilitychange', resume);
+            if (cssSmoothActive) cssSmoothNeedsResync = true;
             requestAnimationFrame(updateClock);
           });
         } else if (needsEveryFrame(millis)) {
@@ -3349,12 +3470,14 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
 
       function updateDayNightIcons(hours, sun, moon) {
         const isDay = hours >= 6 && hours < 18;
-        sun.setAttribute('display', isDay ? 'inline' : 'none');
-        moon.setAttribute('display', isDay ? 'none' : 'inline');
+        const sunDisplay = isDay ? 'inline' : 'none';
+        const moonDisplay = isDay ? 'none' : 'inline';
+        if (sun.getAttribute('display') !== sunDisplay) sun.setAttribute('display', sunDisplay);
+        if (moon.getAttribute('display') !== moonDisplay) moon.setAttribute('display', moonDisplay);
       }
 
       function updateClock(frameTime) {
-        if (!secondsHidden && !secondModeTick && typeof frameTime === 'number') {
+        if (!secondsHidden && !secondModeTick && !useCssSmoothSweep() && typeof frameTime === 'number') {
           if (frameTime - lastSmoothFrame < SMOOTH_FRAME_MS - SMOOTH_FRAME_TOLERANCE_MS) {
             requestAnimationFrame(updateClock);
             return;
@@ -3366,20 +3489,26 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
         const millis = now.getMilliseconds();
 
         if (!secondsHidden) {
-          let globalSecondAngle;
-          if (secondModeTick) {
-            globalSecondAngle = seconds * 6;
-            if (millis < TICK_BOUNCE_MS && !dashboardMode) {
-              globalSecondAngle += 0.5 * Math.exp(-millis / 25);
-            }
+          if (useCssSmoothSweep()) {
+            syncCssSmoothSweep(now, cssSmoothNeedsResync);
+            cssSmoothNeedsResync = false;
           } else {
-            globalSecondAngle = (seconds + millis / 1000) * 6;
-          }
-          const secondAngle = globalSecondAngle + 'deg';
-          if (secondAngle !== lastSecondAngle) {
-            lastSecondAngle = secondAngle;
-            for (let i = 0; i < secondAngleHands.length; i++) {
-              secondAngleHands[i].style.setProperty('--second-angle', secondAngle);
+            clearCssSmoothSweep();
+            let globalSecondAngle;
+            if (secondModeTick) {
+              globalSecondAngle = seconds * 6;
+              if (millis < TICK_BOUNCE_MS && !dashboardMode) {
+                globalSecondAngle += 0.5 * Math.exp(-millis / 25);
+              }
+            } else {
+              globalSecondAngle = (seconds + millis / 1000) * 6;
+            }
+            const secondAngle = globalSecondAngle + 'deg';
+            if (secondAngle !== lastSecondAngle) {
+              lastSecondAngle = secondAngle;
+              for (let i = 0; i < secondAngleHands.length; i++) {
+                secondAngleHands[i].style.setProperty('--second-angle', secondAngle);
+              }
             }
           }
         }
@@ -3402,9 +3531,17 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
 
             const minuteAngle = (minutes + seconds / 60) * 6;
             const hourAngle = (hours + minutes / 60) * 30;
+            const hourTransform = 'rotate(' + hourAngle + 'deg)';
+            const minuteTransform = 'rotate(' + minuteAngle + 'deg)';
 
-            c.hourHand.style.transform = 'rotate(' + hourAngle + 'deg)';
-            c.minuteHand.style.transform = 'rotate(' + minuteAngle + 'deg)';
+            if (hourTransform !== c.lastHourTransform) {
+              c.lastHourTransform = hourTransform;
+              c.hourHand.style.transform = hourTransform;
+            }
+            if (minuteTransform !== c.lastMinuteTransform) {
+              c.lastMinuteTransform = minuteTransform;
+              c.minuteHand.style.transform = minuteTransform;
+            }
 
             if (showDayNight && seconds !== lastDayNightSecond) updateDayNightIcons(t.hours, c.sunIcon, c.moonIcon);
           }
@@ -3414,7 +3551,7 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
               var ct = clocks[i].getTime(now);
               parts.push(clocks[i].displayName + ' ' + String(ct.hours).padStart(2, '0') + ':' + String(ct.minutes).padStart(2, '0'));
             }
-            document.getElementById('timeAnnounce').textContent = parts.join(', ');
+            timeAnnounce.textContent = parts.join(', ');
           }
           if (showDayNight && seconds !== lastDayNightSecond) lastDayNightSecond = seconds;
         } else {
@@ -3430,15 +3567,23 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
             const timeStr = 'The time is ' + hh + ':' + mm;
             clockSvg.setAttribute('aria-label', timeStr);
             if (!embedMode) {
-              document.getElementById('timeAnnounce').textContent = timeStr;
+              timeAnnounce.textContent = timeStr;
             }
           }
 
           const minuteAngle = (minutes + t.seconds / 60) * 6;
           const hourAngle = (hours + minutes / 60) * 30;
+          const hourTransform = 'rotate(' + hourAngle + 'deg)';
+          const minuteTransform = 'rotate(' + minuteAngle + 'deg)';
 
-          hourHand.style.transform = 'rotate(' + hourAngle + 'deg)';
-          minuteHand.style.transform = 'rotate(' + minuteAngle + 'deg)';
+          if (hourTransform !== lastHourTransform) {
+            lastHourTransform = hourTransform;
+            hourHand.style.transform = hourTransform;
+          }
+          if (minuteTransform !== lastMinuteTransform) {
+            lastMinuteTransform = minuteTransform;
+            minuteHand.style.transform = minuteTransform;
+          }
 
           if (shadowsEnabled) {
             const nowMs = Date.now();
@@ -3505,6 +3650,7 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
       if (versionMeta) menuVersion.textContent = 'v' + versionMeta.getAttribute('content');
 
       function updateMenuContext() {
+        const menuOriginX = (aboutBtn.offsetLeft + aboutBtn.offsetWidth / 2) + 'px';
         let zoneText;
         if (dashboardMode) {
           zoneText = validTimezones.length + ' timezones';
@@ -3518,7 +3664,7 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
           zoneText = 'Local time' + (localZone ? ' \u00b7 ' + localZone.replace(/_/g, ' ') : '');
         }
         menuZone.textContent = zoneText;
-        aboutBubble.style.setProperty('--menu-origin-x', (aboutBtn.offsetLeft + aboutBtn.offsetWidth / 2) + 'px');
+        aboutBubble.style.setProperty('--menu-origin-x', menuOriginX);
         updateMenuPreview();
       }
 
@@ -3544,24 +3690,67 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
         items[next].focus();
       });
 
-      aboutBubble.addEventListener('pointermove', function (e) {
-        const hovered = e.target.closest('.menu-tile, .menu-switch');
-        aboutBubble.classList.add('menu-glow');
-        Array.prototype.forEach.call(aboutBubble.querySelectorAll('.menu-tile, .menu-switch'), function (item) {
-          const rect = item.getBoundingClientRect();
-          const x = (e.clientX - rect.left - rect.width / 2) / item.offsetWidth + 0.5;
-          const y = (e.clientY - rect.top - rect.height / 2) / item.offsetHeight + 0.5;
-          item.style.setProperty('--mx', (x * item.offsetWidth) + 'px');
-          item.style.setProperty('--my', (y * item.offsetHeight) + 'px');
-          if (item !== hovered) return;
+      const menuItems = Array.prototype.slice.call(aboutBubble.querySelectorAll('.menu-tile, .menu-switch'));
+      let menuPointerRaf = 0;
+      let pendingMenuPointer = null;
+
+      function cancelMenuPointer() {
+        if (menuPointerRaf) {
+          cancelAnimationFrame(menuPointerRaf);
+          menuPointerRaf = 0;
+        }
+        pendingMenuPointer = null;
+      }
+
+      function applyMenuPointer() {
+        menuPointerRaf = 0;
+        const ev = pendingMenuPointer;
+        pendingMenuPointer = null;
+        if (!ev || !aboutBubble.classList.contains('visible')) return;
+        if (!aboutBubble.classList.contains('menu-glow')) {
+          aboutBubble.classList.add('menu-glow');
+        }
+        const hovered = ev.target && ev.target.closest ? ev.target.closest('.menu-tile, .menu-switch') : null;
+        const metrics = [];
+        for (let i = 0; i < menuItems.length; i++) {
+          const item = menuItems[i];
+          metrics.push({
+            item: item,
+            rect: item.getBoundingClientRect(),
+            offsetWidth: item.offsetWidth,
+            offsetHeight: item.offsetHeight
+          });
+        }
+        for (let i = 0; i < metrics.length; i++) {
+          const m = metrics[i];
+          if (!m.offsetWidth || !m.offsetHeight) continue;
+          const x = (ev.clientX - m.rect.left - m.rect.width / 2) / m.offsetWidth + 0.5;
+          const y = (ev.clientY - m.rect.top - m.rect.height / 2) / m.offsetHeight + 0.5;
+          m.item.style.setProperty('--mx', (x * m.offsetWidth) + 'px');
+          m.item.style.setProperty('--my', (y * m.offsetHeight) + 'px');
+          if (m.item !== hovered || reducedMotion) continue;
           const tiltX = Math.min(1, Math.max(0, x));
           const tiltY = Math.min(1, Math.max(0, y));
-          item.style.setProperty('--tilt-x', ((0.5 - tiltY) * 10).toFixed(2) + 'deg');
-          item.style.setProperty('--tilt-y', ((tiltX - 0.5) * 10).toFixed(2) + 'deg');
-        });
+          m.item.style.setProperty('--tilt-x', ((0.5 - tiltY) * 10).toFixed(2) + 'deg');
+          m.item.style.setProperty('--tilt-y', ((tiltX - 0.5) * 10).toFixed(2) + 'deg');
+        }
+      }
+
+      aboutBubble.addEventListener('pointerenter', function () {
+        if (aboutBubble.classList.contains('visible')) {
+          aboutBubble.classList.add('menu-glow');
+        }
+      });
+
+      aboutBubble.addEventListener('pointermove', function (e) {
+        pendingMenuPointer = { clientX: e.clientX, clientY: e.clientY, target: e.target };
+        if (!menuPointerRaf) {
+          menuPointerRaf = requestAnimationFrame(applyMenuPointer);
+        }
       });
 
       aboutBubble.addEventListener('pointerleave', function () {
+        cancelMenuPointer();
         aboutBubble.classList.remove('menu-glow');
       });
 
@@ -3650,6 +3839,7 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
       }
 
       function closeAboutBubble() {
+        cancelMenuPointer();
         aboutBubble.classList.remove('visible', 'menu-glow');
         aboutBubble.setAttribute('aria-hidden', 'true');
         aboutBubble.setAttribute('inert', '');
@@ -3968,7 +4158,8 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
         const embedShadowsSelect = document.getElementById('embedShadows');
         const embedWidthInput = document.getElementById('embedWidth');
         const embedHeightInput = document.getElementById('embedHeight');
-        const embedPreview = document.getElementById('embedPreview');
+        const embedPreviewWrap = document.getElementById('embedPreviewWrap');
+        let embedPreview = null;
         const embedCodeEl = document.getElementById('embedCode');
         const embedCopyBtn = document.getElementById('embedCopyBtn');
         const embedPreviewMeta = document.getElementById('embedPreviewMeta');
@@ -3976,6 +4167,20 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
         const prodBase = 'https://clocksimulator.com/';
         let embedDebounceTimer;
         let embedThemeChosen = false;
+
+        function ensureEmbedPreview() {
+          if (!embedPreview) {
+            embedPreview = document.createElement('iframe');
+            embedPreview.id = 'embedPreview';
+            embedPreview.width = '120';
+            embedPreview.height = '120';
+            embedPreview.title = 'Clock preview';
+            embedPreview.tabIndex = -1;
+            embedPreview.loading = 'lazy';
+            embedPreviewWrap.appendChild(embedPreview);
+          }
+          return embedPreview;
+        }
 
         function currentPageTheme() {
           return document.documentElement.classList.contains('dark-mode') ? 'dark' : 'light';
@@ -4057,14 +4262,15 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
           embedPreviewMeta.textContent = w + ' \u00d7 ' + h + ' px';
           const isRound = embedShapeSelect.value === 'round';
           const radius = isRound ? ' border-radius:50%;' : '';
-          embedPreview.src = localBase + qs;
-          embedPreview.width = Math.min(w, 120);
-          embedPreview.height = Math.min(h, 120);
-          embedPreview.style.borderRadius = isRound ? '50%' : '0';
-          embedPreview.style.overflow = 'hidden';
-          embedPreview.parentElement.classList.toggle(
+          const preview = ensureEmbedPreview();
+          preview.src = localBase + qs;
+          preview.width = Math.min(w, 120);
+          preview.height = Math.min(h, 120);
+          preview.style.borderRadius = isRound ? '50%' : '0';
+          preview.style.overflow = 'hidden';
+          embedPreviewWrap.classList.toggle(
             'transparent-preview', embedThemeSelect.value === 'transparent');
-          embedPreview.parentElement.classList.toggle(
+          embedPreviewWrap.classList.toggle(
             'light-clock-preview', embedThemeSelect.value === 'transparent' && isLightClockColor());
           const transparent = embedThemeSelect.value === 'transparent' ? ' allowtransparency="true"' : '';
           const code = '<iframe src="' + prodBase + qs + '" title="Analog clock"\n' +
@@ -4155,7 +4361,8 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
         const dashboardShadowsSelect = document.getElementById('dashboardShadows');
         const dashboardDayNightSelect = document.getElementById('dashboardDayNight');
         const dashboardBorderSelect = document.getElementById('dashboardBorder');
-        const dashboardPreview = document.getElementById('dashboardPreview');
+        const dashboardPreviewWrap = document.getElementById('dashboardPreviewWrap');
+        let dashboardPreview = null;
         const dashboardUrlEl = document.getElementById('dashboardUrl');
         const dashboardCopyBtn = document.getElementById('dashboardCopyBtn');
         const dashboardOpenBtn = document.getElementById('dashboardOpenBtn');
@@ -4167,6 +4374,20 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
         const dashboardTimezones = [];
         let dashboardDebounceTimer;
         let dashboardThemeChosen = false;
+
+        function ensureDashboardPreview() {
+          if (!dashboardPreview) {
+            dashboardPreview = document.createElement('iframe');
+            dashboardPreview.id = 'dashboardPreview';
+            dashboardPreview.width = '280';
+            dashboardPreview.height = '160';
+            dashboardPreview.title = 'Dashboard preview';
+            dashboardPreview.tabIndex = -1;
+            dashboardPreview.loading = 'lazy';
+            dashboardPreviewWrap.insertBefore(dashboardPreview, dashboardPreviewWrap.firstChild);
+          }
+          return dashboardPreview;
+        }
 
         function syncDashboardTheme() {
           if (dashboardThemeChosen) return;
@@ -4300,15 +4521,16 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
         }
 
         function updateDashboardPreview() {
+          const preview = ensureDashboardPreview();
           const qs = buildDashboardParams();
           if (qs) {
             dashboardUrlEl.value = prodBase + qs;
-            dashboardPreview.src = localBase + qs + '&embed=true';
+            preview.src = localBase + qs + '&embed=true';
           } else {
             dashboardUrlEl.value = '';
-            dashboardPreview.src = 'about:blank';
+            preview.src = 'about:blank';
           }
-          dashboardPreview.parentElement.classList.toggle('is-empty', !qs);
+          dashboardPreviewWrap.classList.toggle('is-empty', !qs);
           dashboardPreviewMeta.textContent = dashboardTimezones.length
             ? dashboardTimezones.length + (dashboardTimezones.length === 1 ? ' timezone' : ' timezones')
             : '';
@@ -4367,8 +4589,15 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
     })();
   </script>
   <script>
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(function () { });
+    if ('serviceWorker' in navigator && new URLSearchParams(window.location.search).get('embed') !== 'true') {
+      const registerServiceWorker = function () {
+        navigator.serviceWorker.register('/sw.js').catch(function () { });
+      };
+      if (document.readyState === 'complete') {
+        registerServiceWorker();
+      } else {
+        window.addEventListener('load', registerServiceWorker, { once: true });
+      }
     }
   </script>
 </body>

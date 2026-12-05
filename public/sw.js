@@ -1,4 +1,4 @@
-const CACHE_NAME = 'clocksimulator-v1.5.6';
+const CACHE_NAME = 'clocksimulator-v1.5.7';
 const ASSETS = [
   '/',
   '/digital/',
@@ -13,6 +13,26 @@ const LEGACY_PAGE_ALIASES = {
   '/privacy.html': '/privacy',
   '/TOS.html': '/TOS'
 };
+const PRECACHE_PATHS = new Set(ASSETS);
+const MAX_RUNTIME_ENTRIES = 64;
+
+function trimRuntimeCache(cache) {
+  return cache.keys().then(function (requests) {
+    const runtimeRequests = requests.filter(function (request) {
+      const pathname = new URL(request.url).pathname;
+      return !PRECACHE_PATHS.has(pathname);
+    });
+    if (runtimeRequests.length <= MAX_RUNTIME_ENTRIES) {
+      return;
+    }
+    const excess = runtimeRequests.length - MAX_RUNTIME_ENTRIES;
+    return Promise.all(
+      runtimeRequests.slice(0, excess).map(function (request) {
+        return cache.delete(request);
+      })
+    );
+  });
+}
 
 self.addEventListener('install', function (event) {
   event.waitUntil(
@@ -40,21 +60,24 @@ self.addEventListener('activate', function (event) {
 
 self.addEventListener('fetch', function (event) {
   if (event.request.method !== 'GET') {
-    event.respondWith(fetch(event.request));
+    return;
+  }
+
+  const requestUrl = new URL(event.request.url);
+  if (requestUrl.origin !== self.location.origin) {
     return;
   }
 
   if (event.request.mode === 'navigate') {
     event.respondWith(
       fetch(event.request).catch(function () {
-        const url = new URL(event.request.url);
-        const cacheKey = LEGACY_PAGE_ALIASES[url.pathname] || event.request;
+        const cacheKey = LEGACY_PAGE_ALIASES[requestUrl.pathname] || event.request;
         return caches.open(CACHE_NAME).then(function (cache) {
           return cache.match(cacheKey, { ignoreSearch: true }).then(function (cached) {
             if (cached) {
               return cached;
             }
-            if (url.pathname === '/digital' || url.pathname.indexOf('/digital/') === 0) {
+            if (requestUrl.pathname === '/digital' || requestUrl.pathname.indexOf('/digital/') === 0) {
               return cache.match('/digital/');
             }
             return cache.match('/');
@@ -73,7 +96,9 @@ self.addEventListener('fetch', function (event) {
             return response;
           }
           return Promise.resolve().then(function () {
-            return cache.put(event.request, response.clone());
+            return cache.put(event.request, response.clone()).then(function () {
+              return trimRuntimeCache(cache);
+            });
           }).catch(function () { }).then(function () {
             return response;
           });
