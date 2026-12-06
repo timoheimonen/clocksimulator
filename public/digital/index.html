@@ -22,7 +22,7 @@
   <meta name="twitter:description"
     content="Free online digital clock for fullscreen display, OBS embeds and timezone dashboards. No ads, no tracking, works offline as a lightweight PWA.">
   <meta name="twitter:image" content="https://clocksimulator.com/og-image.png">
-  <meta name="version" content="1.5.7">
+  <meta name="version" content="1.5.8">
   <link rel="manifest" href="/manifest.json">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta name="theme-color" content="#000000">
@@ -683,7 +683,7 @@
       user-select: text;
     }
 
-    @supports (content-visibility: hidden) {
+    @supports (content-visibility: hidden) and (transition-behavior: allow-discrete) {
       .about-bubble:not(.visible) {
         content-visibility: hidden;
       }
@@ -695,7 +695,7 @@
       pointer-events: auto;
       transform: none;
       transition-delay: 0s;
-      transition-timing-function: ease, var(--ui-ease-spring), linear;
+      transition-timing-function: ease, var(--ui-ease-spring), linear, linear;
     }
 
     @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
@@ -713,6 +713,13 @@
     .about-bubble.visible>* {
       opacity: 1;
       transform: none;
+    }
+
+    @starting-style {
+      .about-bubble.visible>* {
+        opacity: 0;
+        transform: translateY(6px);
+      }
     }
 
     .about-bubble.visible>:nth-child(2) {
@@ -1132,7 +1139,7 @@
       transition-behavior: allow-discrete;
     }
 
-    @supports (content-visibility: hidden) {
+    @supports (content-visibility: hidden) and (transition-behavior: allow-discrete) {
       .overlay:not(.visible) {
         content-visibility: hidden;
       }
@@ -1184,6 +1191,13 @@
     .overlay.visible .modal-panel {
       opacity: 1;
       transform: translateY(0) scale(1);
+    }
+
+    @starting-style {
+      .overlay.visible .modal-panel {
+        opacity: 0;
+        transform: translateY(16px) scale(0.97);
+      }
     }
 
     .modal-panel-header {
@@ -2927,7 +2941,11 @@ clocksimulator.com/digital/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&a
       const borderParam = params.get('border');
       const daynightParam = params.get('daynight');
       const burninParam = params.get('burnin');
-      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+      let reducedMotion = reducedMotionQuery.matches;
+      reducedMotionQuery.addEventListener('change', function (e) {
+        reducedMotion = e.matches;
+      });
       const showDayNight = daynightParam === 'show';
       const useTwelveHour = formatParam === '12';
       const digitalContainer = document.getElementById('digitalContainer');

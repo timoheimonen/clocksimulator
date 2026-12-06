@@ -45,7 +45,7 @@ SOFTWARE.
   <meta name="twitter:description"
     content="Free online analog clock for fullscreen display, OBS embeds and timezone dashboards. No ads, no tracking, works offline as a lightweight PWA.">
   <meta name="twitter:image" content="https://clocksimulator.com/og-image.png" />
-  <meta name="version" content="1.5.7">
+  <meta name="version" content="1.5.8">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta name="theme-color" content="#000000">
@@ -76,21 +76,24 @@ SOFTWARE.
       transform-origin: 100px 100px;
     }
 
-    .second-hand.smooth-sweep-a,
-    .second-hand.smooth-sweep-b {
-      will-change: transform;
-      animation-duration: 60s;
-      animation-timing-function: linear;
-      animation-iteration-count: infinite;
-      animation-delay: var(--second-sweep-delay, 0s);
-    }
+    @media (prefers-reduced-motion: no-preference) {
 
-    .second-hand.smooth-sweep-a {
-      animation-name: second-hand-sweep-a;
-    }
+      .second-hand.smooth-sweep-a,
+      .second-hand.smooth-sweep-b {
+        will-change: transform;
+        animation-duration: 60s;
+        animation-timing-function: linear;
+        animation-iteration-count: infinite;
+        animation-delay: var(--second-sweep-delay, 0s);
+      }
 
-    .second-hand.smooth-sweep-b {
-      animation-name: second-hand-sweep-b;
+      .second-hand.smooth-sweep-a {
+        animation-name: second-hand-sweep-a;
+      }
+
+      .second-hand.smooth-sweep-b {
+        animation-name: second-hand-sweep-b;
+      }
     }
 
     @keyframes second-hand-sweep-a {
@@ -664,7 +667,7 @@ SOFTWARE.
       user-select: text;
     }
 
-    @supports (content-visibility: hidden) {
+    @supports (content-visibility: hidden) and (transition-behavior: allow-discrete) {
       .about-bubble:not(.visible) {
         content-visibility: hidden;
       }
@@ -676,7 +679,7 @@ SOFTWARE.
       pointer-events: auto;
       transform: none;
       transition-delay: 0s;
-      transition-timing-function: ease, var(--ui-ease-spring), linear;
+      transition-timing-function: ease, var(--ui-ease-spring), linear, linear;
     }
 
     @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
@@ -694,6 +697,13 @@ SOFTWARE.
     .about-bubble.visible>* {
       opacity: 1;
       transform: none;
+    }
+
+    @starting-style {
+      .about-bubble.visible>* {
+        opacity: 0;
+        transform: translateY(6px);
+      }
     }
 
     .about-bubble.visible>:nth-child(2) {
@@ -1113,7 +1123,7 @@ SOFTWARE.
       transition-behavior: allow-discrete;
     }
 
-    @supports (content-visibility: hidden) {
+    @supports (content-visibility: hidden) and (transition-behavior: allow-discrete) {
       .overlay:not(.visible) {
         content-visibility: hidden;
       }
@@ -1165,6 +1175,13 @@ SOFTWARE.
     .overlay.visible .modal-panel {
       opacity: 1;
       transform: translateY(0) scale(1);
+    }
+
+    @starting-style {
+      .overlay.visible .modal-panel {
+        opacity: 0;
+        transform: translateY(16px) scale(0.97);
+      }
     }
 
     .modal-panel-header {
@@ -2215,9 +2232,7 @@ SOFTWARE.
 
       .menu-logo-hand,
       .preview-live-dot::after,
-      .embed-field select::picker(select),
-      .second-hand.smooth-sweep-a,
-      .second-hand.smooth-sweep-b {
+      .embed-field select::picker(select) {
         animation: none;
         transition: none;
       }
@@ -3044,9 +3059,10 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
       const daynightParam = params.get('daynight');
       const numbersParam = params.get('numbers');
       const shadowsParam = params.get('shadows');
-      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const shadowsEnabled =
-        (dashboardMode ? shadowsParam === 'true' : shadowsParam !== 'false') && !reducedMotion;
+      const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+      let reducedMotion = reducedMotionQuery.matches;
+      const baseShadowsEnabled = dashboardMode ? shadowsParam === 'true' : shadowsParam !== 'false';
+      let shadowsEnabled = baseShadowsEnabled && !reducedMotion;
       const burninParam = params.get('burnin');
       const showDayNight = daynightParam === 'show';
 
@@ -3222,8 +3238,9 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
 
       let secondModeTick = true;
       const secondModeToggle = document.getElementById('secondModeToggle');
+      const secondModeLabel = document.querySelector('.second-mode-toggle');
       secondModeToggle.checked = true;
-      const secondsHidden = secondsParam === 'hide' || reducedMotion;
+      let secondsHidden = secondsParam === 'hide' || reducedMotion;
 
       if (secondsParam === 'smooth' && !reducedMotion) {
         secondModeTick = false;
@@ -3232,13 +3249,16 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
       if (secondsHidden) {
         secondHand.style.display = 'none';
         secondModeToggle.checked = false;
-        document.querySelector('.second-mode-toggle').style.display = 'none';
+        secondModeLabel.style.display = 'none';
       }
 
       if (savedSettings && typeof savedSettings.secondModeTick === 'boolean') {
         secondModeTick = savedSettings.secondModeTick;
         secondModeToggle.checked = savedSettings.secondModeTick;
       }
+      let preferredSecondModeTick = savedSettings && typeof savedSettings.secondModeTick === 'boolean'
+        ? savedSettings.secondModeTick
+        : secondsParam !== 'smooth';
 
       if (borderParam === 'hide') {
         document.getElementById('clockBorder').setAttribute('stroke', 'none');
@@ -3280,14 +3300,9 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
 
       secondModeToggle.addEventListener('change', function () {
         secondModeTick = this.checked;
+        preferredSecondModeTick = secondModeTick;
         saveSettings();
-        if (clockUpdateTimer) {
-          clearTimeout(clockUpdateTimer);
-          clockUpdateTimer = 0;
-          requestAnimationFrame(updateClock);
-        } else if (useCssSmoothSweep() !== cssSmoothActive) {
-          requestAnimationFrame(updateClock);
-        }
+        requestClockUpdate();
       });
 
       const clocks = [];
@@ -3383,12 +3398,24 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
       let lastHourTransform = '';
       let lastMinuteTransform = '';
       let clockUpdateTimer = 0;
+      let clockUpdateRaf = 0;
+      let visibilityResumeBound = false;
       let lastSmoothFrame = -Infinity;
       let cssSmoothActive = false;
       let cssSmoothVariant = false;
       let cssSmoothAnchorSec = 0;
       let cssSmoothStartPerf = 0;
       let cssSmoothNeedsResync = false;
+
+      function requestClockUpdate() {
+        if (clockUpdateTimer) {
+          clearTimeout(clockUpdateTimer);
+          clockUpdateTimer = 0;
+        }
+        if (!clockUpdateRaf) {
+          clockUpdateRaf = requestAnimationFrame(updateClock);
+        }
+      }
 
       function useCssSmoothSweep() {
         return !secondsHidden && !secondModeTick && !shadowsEnabled;
@@ -3437,6 +3464,40 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
         }
       });
 
+      reducedMotionQuery.addEventListener('change', function (e) {
+        reducedMotion = e.matches;
+        shadowsEnabled = baseShadowsEnabled && !reducedMotion;
+        if (!dashboardMode) {
+          if (shadowsEnabled) {
+            hourHand.setAttribute('filter', 'url(#hourShadow)');
+            minuteHand.setAttribute('filter', 'url(#minuteShadow)');
+            secondHand.setAttribute('filter', 'url(#secondShadow)');
+            centerDot.setAttribute('filter', 'url(#dotShadow)');
+            lastShadowUpdate = 0;
+          } else {
+            [hourHand, minuteHand, secondHand, centerDot].forEach(function (el) {
+              el.removeAttribute('filter');
+            });
+          }
+        }
+        secondsHidden = secondsParam === 'hide' || reducedMotion;
+        if (secondsHidden) {
+          clearCssSmoothSweep();
+          for (let i = 0; i < secondAngleHands.length; i++) {
+            secondAngleHands[i].style.display = 'none';
+          }
+          secondModeLabel.style.display = 'none';
+        } else {
+          secondModeTick = preferredSecondModeTick;
+          secondModeToggle.checked = secondModeTick;
+          for (let i = 0; i < secondAngleHands.length; i++) {
+            secondAngleHands[i].style.display = '';
+          }
+          secondModeLabel.style.display = '';
+        }
+        requestClockUpdate();
+      });
+
       function updateShadowOffset(shadow, angle) {
         if (angle === shadow.angle) return;
         shadow.angle = angle;
@@ -3451,19 +3512,32 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
         return millis < TICK_BOUNCE_MS && !dashboardMode;
       }
 
+      function resumeClockOnVisible() {
+        if (document.hidden) return;
+        visibilityResumeBound = false;
+        document.removeEventListener('visibilitychange', resumeClockOnVisible);
+        if (cssSmoothActive) cssSmoothNeedsResync = true;
+        requestClockUpdate();
+      }
+
       function scheduleClockUpdate(millis) {
+        if (clockUpdateTimer) {
+          clearTimeout(clockUpdateTimer);
+          clockUpdateTimer = 0;
+        }
         if (document.hidden) {
-          document.addEventListener('visibilitychange', function resume() {
-            document.removeEventListener('visibilitychange', resume);
-            if (cssSmoothActive) cssSmoothNeedsResync = true;
-            requestAnimationFrame(updateClock);
-          });
+          if (!visibilityResumeBound) {
+            visibilityResumeBound = true;
+            document.addEventListener('visibilitychange', resumeClockOnVisible);
+          }
         } else if (needsEveryFrame(millis)) {
-          requestAnimationFrame(updateClock);
-        } else {
+          if (!clockUpdateRaf) {
+            clockUpdateRaf = requestAnimationFrame(updateClock);
+          }
+        } else if (!clockUpdateRaf) {
           clockUpdateTimer = setTimeout(function () {
             clockUpdateTimer = 0;
-            requestAnimationFrame(updateClock);
+            requestClockUpdate();
           }, 1000 - millis);
         }
       }
@@ -3477,9 +3551,10 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
       }
 
       function updateClock(frameTime) {
+        clockUpdateRaf = 0;
         if (!secondsHidden && !secondModeTick && !useCssSmoothSweep() && typeof frameTime === 'number') {
           if (frameTime - lastSmoothFrame < SMOOTH_FRAME_MS - SMOOTH_FRAME_TOLERANCE_MS) {
-            requestAnimationFrame(updateClock);
+            clockUpdateRaf = requestAnimationFrame(updateClock);
             return;
           }
           lastSmoothFrame = frameTime;
@@ -3609,7 +3684,7 @@ clocksimulator.com/?tz=UTC,Europe/Helsinki,America/New_York,Asia/Tokyo&amp;rows=
         scheduleClockUpdate(millis);
       }
 
-      requestAnimationFrame(updateClock);
+      requestClockUpdate();
 
       themeToggle.addEventListener('change', function () {
         document.documentElement.classList.remove('transparent-mode');
