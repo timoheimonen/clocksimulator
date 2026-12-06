@@ -1425,3 +1425,154 @@ def test_menu_and_dialog_opening_animations_run_from_hidden_state(
     )
     assert transitions["childProps"] == [["opacity", "transform"]] * 4
     assert transitions["panelProps"] == ["opacity", "transform"]
+
+
+@pytest.mark.cross_browser
+def test_analog_dashboard_is_inside_main_and_inert_when_modal_opens(
+    page: Page,
+    app_url: str,
+) -> None:
+    open_clock(page, app_url, "", {"tz": "UTC,Europe/Helsinki"})
+    assert page.evaluate(
+        "() => document.querySelector('main').contains(document.querySelector('.clock-grid'))"
+    ) is True
+    page.evaluate("() => document.getElementById('helpLink').click()")
+    assert page.locator("#helpOverlay.visible").count() == 1
+    assert page.evaluate(
+        "() => Boolean(document.querySelector('.clock-grid').closest('[inert]'))"
+    ) is True
+
+
+@pytest.mark.cross_browser
+@pytest.mark.parametrize(("path", "title", "container_selector"), PAGE_CASES)
+def test_dialog_close_restores_focus_and_toolbar_after_window_blur(
+    page: Page,
+    app_url: str,
+    path: str,
+    title: str,
+    container_selector: str,
+) -> None:
+    mock_wake_lock(page)
+    open_clock(page, app_url, path)
+    suppress_document_css_motion(page)
+    keyboard_open_dialog(page, "helpLink")
+    assert_dialog_open_state(page, path, "helpOverlay", "helpCloseBtn")
+    assert page.locator("#timeAnnounce").text_content() == "The time is 12:00"
+
+    set_test_time(page, "2026-01-01T12:01:00Z", advance_milliseconds=1000)
+    assert page.locator("#timeAnnounce").text_content() == "The time is 12:00"
+
+    page.evaluate("() => window.dispatchEvent(new Event('blur'))")
+    page.evaluate("() => window.dispatchEvent(new Event('focus'))")
+    page.keyboard.press("Escape")
+
+    assert_dialog_closed_state(page, "helpOverlay", None)
+    assert page.locator(".toggle-wrapper").evaluate(
+        "el => el.classList.contains('visible') && el.getAttribute('aria-hidden') === 'false' && !el.hasAttribute('inert')"
+    ) is True
+    set_test_time(page, "2026-01-01T12:01:01Z", advance_milliseconds=1000)
+    assert page.locator("#timeAnnounce").text_content() == "The time is 12:01"
+
+
+@pytest.mark.cross_browser
+@pytest.mark.parametrize(("path", "title", "container_selector"), PAGE_CASES)
+def test_menu_dismissal_schedules_toolbar_hide_and_tab_out_closes_menu(
+    page: Page,
+    app_url: str,
+    path: str,
+    title: str,
+    container_selector: str,
+) -> None:
+    mock_wake_lock(page)
+    open_clock(page, app_url, path)
+    suppress_document_css_motion(page)
+
+    keyboard_open_about(page)
+    press_tab(page)
+    page.keyboard.press("End")
+    assert page.evaluate("() => document.activeElement.textContent.trim()") == "GitHub"
+    press_tab(page)
+    assert page.locator("#aboutBubble.visible").count() == 0
+    page.clock.run_for(1000)
+    assert page.locator(".toggle-wrapper").evaluate(
+        "el => !el.classList.contains('visible') && el.hasAttribute('inert')"
+    ) is True
+
+    page.mouse.move(20, 20)
+    page.wait_for_function("() => !document.querySelector('.toggle-wrapper').hasAttribute('inert')")
+    page.locator("#aboutBtn").click()
+    assert page.locator("#aboutBubble.visible").count() == 1
+
+    page.mouse.click(500, 500)
+    assert page.locator("#aboutBubble.visible").count() == 0
+    page.clock.run_for(1000)
+    assert page.locator(".toggle-wrapper").evaluate(
+        "el => !el.classList.contains('visible') && el.hasAttribute('inert')"
+    ) is True
+
+
+def test_dynamic_reduced_motion_stops_and_resumes_burnin_shift(
+    page: Page,
+    app_url: str,
+) -> None:
+    page.emulate_media(reduced_motion="no-preference")
+    clock = install_timer_probe(page, manual=True)
+    open_clock(page, app_url, "")
+    active = [
+        record for record in clock.timers()
+        if record.kind == "interval" and record.delay == 600000 and not record.cleared
+    ]
+    assert len(active) == 1
+    clock.run_timer(active[0].timer_id)
+    assert page.locator(".clock-container").evaluate("el => el.style.transform") == "translate(6px, 0px)"
+
+    page.emulate_media(reduced_motion="reduce")
+    page.wait_for_function(
+        "() => document.querySelector('.clock-container').style.transform === ''"
+    )
+    assert [
+        record for record in clock.timers()
+        if record.kind == "interval" and record.delay == 600000 and not record.cleared
+    ] == []
+
+    page.emulate_media(reduced_motion="no-preference")
+    page.wait_for_function(
+        "() => window.__testTimers.records().some(r => r.kind === 'interval' && r.delay === 600000 && !r.cleared)"
+    )
+    resumed = [
+        record for record in clock.timers()
+        if record.kind == "interval" and record.delay == 600000 and not record.cleared
+    ]
+    assert len(resumed) == 1
+
+
+def test_320px_dashboard_builder_long_timezone_chip_does_not_overflow(
+    page: Page,
+    app_url: str,
+) -> None:
+    page.set_viewport_size({"width": 320, "height": 480})
+    open_clock(page, app_url, "")
+    suppress_document_css_motion(page)
+    page.evaluate("() => document.getElementById('dashboardLink').click()")
+    page.locator("#dashboardOverlay.visible").wait_for()
+    tz_input = page.locator("#dashboardTzInput")
+    tz_input.fill("America/North_Dakota/New_Salem")
+    tz_input.press("Enter")
+
+    metrics = page.evaluate("""() => {
+        const panel = document.querySelector('#dashboardOverlay .modal-panel');
+        const chip = document.querySelector('#tzChips .tz-chip');
+        const removeBtn = document.querySelector('#tzChips .tz-chip-remove');
+        const panelRect = panel.getBoundingClientRect();
+        const btnRect = removeBtn.getBoundingClientRect();
+        return {
+            panelScroll: panel.scrollWidth,
+            panelClient: panel.clientWidth,
+            chipWidth: chip.getBoundingClientRect().width,
+            btnWidth: Math.round(btnRect.width),
+            btnRightInside: btnRect.right <= panelRect.right
+        };
+    }""")
+    assert metrics["panelScroll"] <= metrics["panelClient"]
+    assert metrics["btnWidth"] == 22
+    assert metrics["btnRightInside"] is True

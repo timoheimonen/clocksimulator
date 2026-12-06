@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.9 - 2026-12-06
+
+### Fixed
+- Analog dashboards with `shadows=true` now keep distinct per-clock SVG shadow filters and compute hand shadow directions from each clock's own timezone time, and dynamic `prefers-reduced-motion` changes now toggle shadows and burn-in pixel shifting cleanly on both clocks.
+- Analog clocks and dashboards now place the dashboard grid inside `<main>`, sample a single timestamp per update across second/minute/hour hands, and refresh `aria-label`, live announcements, and day/night indicators reliably across hour-only time jumps while silencing background live-region updates when a modal dialog is open.
+- Both clocks now follow live system light/dark color scheme changes when no URL parameter, saved preference, or manual toggle has pinned the theme.
+- Digital clocks and embeds now retain layout-fit dirty flags when initially hidden at zero size, prevent metadata clipping at compact minimum embed heights, stop background tick timers while hidden, include `vh` and border color fallbacks, and preserve cross-page Wake Lock saved preferences.
+- Modal dialogs, the menu popover, and the embed and dashboard builders now restore toolbar focus after window blur, hide the toolbar after menu dismissal or keyboard tab-out, cancel pending preview timers on close, truncate long timezone labels and chips without clipping focus outlines, validate timezone fields independently of dimensions, and emit `shadows=true` for multi-timezone analog embeds.
+- Root-relative `/manifest.json` linking and the MIT license header are now consistent across both clock pages, and the service worker now evicts queried runtime cache entries cleanly while supporting `/privacy/` and `/TOS/` offline navigation aliases.
+
 ## 1.5.8 - 2026-12-06
 
 ### Fixed

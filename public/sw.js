@@ -1,4 +1,4 @@
-const CACHE_NAME = 'clocksimulator-v1.5.8';
+const CACHE_NAME = 'clocksimulator-v1.5.9';
 const ASSETS = [
   '/',
   '/digital/',
@@ -11,7 +11,9 @@ const ASSETS = [
 ];
 const LEGACY_PAGE_ALIASES = {
   '/privacy.html': '/privacy',
-  '/TOS.html': '/TOS'
+  '/privacy/': '/privacy',
+  '/TOS.html': '/TOS',
+  '/TOS/': '/TOS'
 };
 const PRECACHE_PATHS = new Set(ASSETS);
 const MAX_RUNTIME_ENTRIES = 64;
@@ -19,8 +21,8 @@ const MAX_RUNTIME_ENTRIES = 64;
 function trimRuntimeCache(cache) {
   return cache.keys().then(function (requests) {
     const runtimeRequests = requests.filter(function (request) {
-      const pathname = new URL(request.url).pathname;
-      return !PRECACHE_PATHS.has(pathname);
+      const url = new URL(request.url);
+      return !PRECACHE_PATHS.has(url.pathname + url.search);
     });
     if (runtimeRequests.length <= MAX_RUNTIME_ENTRIES) {
       return;

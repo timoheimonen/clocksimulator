@@ -1289,3 +1289,93 @@ def test_real_cross_origin_iframe_contract_across_renderers_themes_and_sizes(
         assert pixel == parent_background
     else:
         assert pixel != parent_background
+
+
+@pytest.mark.parametrize("path", ["/", "/digital/"])
+def test_closing_builders_cancels_pending_debounce_timers(
+    page: Page,
+    app_url: str,
+    path: str,
+) -> None:
+    open_builder(page, app_url, path, "embed")
+    page.locator("#embedTz").fill("UTC")
+    page.locator("#embedCloseBtn").click()
+    assert page.locator("#embedPreview").get_attribute("src") == "about:blank"
+    page.clock.run_for(500)
+    assert page.locator("#embedPreview").get_attribute("src") == "about:blank"
+
+    open_builder(page, app_url, path, "dashboard")
+    add_dashboard_timezone(page, "UTC")
+    add_dashboard_timezone(page, "Asia/Tokyo")
+    select_and_dispatch(page, "#dashboardRows", "2")
+    page.locator("#dashboardCloseBtn").click()
+    assert page.locator("#dashboardPreview").get_attribute("src") == "about:blank"
+    page.clock.run_for(400)
+    assert page.locator("#dashboardPreview").get_attribute("src") == "about:blank"
+
+
+def test_analog_embed_builder_multi_timezone_shadows_show_and_hide(
+    page: Page,
+    app_url: str,
+) -> None:
+    open_builder(page, app_url, "/", "embed")
+    page.locator("#embedTz").fill("UTC, Asia/Tokyo")
+    page.clock.run_for(400)
+
+    src_with_shadows = str(parsed_generated_iframe(page)["src"])
+    assert query_values(src_with_shadows).get("shadows") == ["true"]
+    frame = wait_for_preview(page, "#embedPreview", ".clock-grid .clock-cell")
+    assert frame.locator(".clock-grid [filter]").count() == 8
+
+    select_and_dispatch(page, "#embedShadows", "false")
+    page.clock.run_for(400)
+    src_without_shadows = str(parsed_generated_iframe(page)["src"])
+    assert "shadows" not in query_values(src_without_shadows)
+    page.wait_for_function(
+        """() => {
+            const doc = document.getElementById('embedPreview').contentDocument;
+            return doc &&
+                !doc.location.search.includes('shadows=') &&
+                doc.querySelectorAll('.clock-grid .clock-cell').length === 2 &&
+                doc.querySelectorAll('.clock-grid [filter]').length === 0;
+        }"""
+    )
+
+
+@pytest.mark.parametrize("path", ["/", "/digital/"])
+def test_builder_timezone_validation_recovery_and_dimension_independence(
+    page: Page,
+    app_url: str,
+    path: str,
+) -> None:
+    open_builder(page, app_url, path, "dashboard")
+    add_dashboard_timezone(page, "Mars/Olympus")
+    assert page.locator("#dashboardTzInput").evaluate("el => el.validity.valid") is False
+    assert page.locator("#dashboardTzInput").get_attribute("aria-invalid") == "true"
+
+    canonical_utc = resolved_timezone(page, "UTC")
+    page.get_by_role("button", name="Add " + canonical_utc, exact=True).click()
+    assert dashboard_chip_names(page) == [canonical_utc]
+    assert page.locator("#dashboardTzInput").evaluate("el => el.validity.valid") is False
+    assert page.locator("#dashboardTzInput").get_attribute("aria-invalid") == "true"
+
+    page.locator("#dashboardTzInput").fill("")
+    assert page.locator("#dashboardTzInput").evaluate("el => el.validity.valid") is True
+    assert page.locator("#dashboardTzInput").get_attribute("aria-invalid") is None
+    page.locator("#dashboardCloseBtn").click()
+
+    open_builder(page, app_url, path, "embed")
+    page.locator("#embedTz").fill("Mars/Olympus")
+    page.clock.run_for(400)
+    assert page.locator("#embedTz").evaluate("el => el.validity.valid") is False
+    assert page.locator("#embedTz").get_attribute("aria-invalid") == "true"
+
+    page.locator("#embedWidth").fill("")
+    page.clock.run_for(400)
+    assert page.locator("#embedWidth").evaluate("el => el.validity.valid") is False
+
+    page.locator("#embedTz").fill("")
+    assert page.locator("#embedTz").evaluate("el => el.validity.valid") is True
+    assert page.locator("#embedTz").get_attribute("aria-invalid") is None
+    page.clock.run_for(400)
+    assert page.locator("#embedTz").evaluate("el => el.validity.valid") is True

@@ -424,3 +424,45 @@ def test_theme_switch_updates_class_and_checked_state(
     assert theme_name(page) == "dark"
     assert switch.is_checked() is True
     assert page.locator("html").get_attribute("data-clock-color") is None
+
+
+@pytest.mark.cross_browser
+@pytest.mark.parametrize("path", PAGE_PATHS)
+def test_dynamic_system_color_scheme_updates_unpinned_theme_only(
+    page: Page,
+    app_url: str,
+    path: str,
+) -> None:
+    page.emulate_media(color_scheme="light")
+    install_test_clock(page)
+    seed_local_storage(page, app_url)
+    navigate_clock_page(page, build_clock_url(app_url, path))
+
+    switch = page.locator("#themeToggle")
+    assert theme_name(page) == "light"
+    assert switch.is_checked() is False
+
+    page.emulate_media(color_scheme="dark")
+    page.wait_for_function("() => document.documentElement.classList.contains('dark-mode')")
+    assert theme_name(page) == "dark"
+    assert switch.is_checked() is True
+
+    page.emulate_media(color_scheme="light")
+    page.wait_for_function("() => !document.documentElement.classList.contains('dark-mode')")
+    assert theme_name(page) == "light"
+    assert switch.is_checked() is False
+
+    page.evaluate("() => document.getElementById('themeToggle').click()")
+    assert theme_name(page) == "dark"
+    assert switch.is_checked() is True
+
+    page.emulate_media(color_scheme="light")
+    assert page.evaluate("() => window.matchMedia('(prefers-color-scheme: dark)').matches") is False
+    assert theme_name(page) == "dark"
+    assert switch.is_checked() is True
+
+    navigate_clock_page(page, build_clock_url(app_url, path, {"theme": "light"}))
+    page.emulate_media(color_scheme="dark")
+    assert page.evaluate("() => window.matchMedia('(prefers-color-scheme: dark)').matches") is True
+    assert theme_name(page) == "light"
+    assert switch.is_checked() is False

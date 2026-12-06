@@ -424,7 +424,7 @@ def test_system_release_preserves_intent_and_reacquires_when_visible(
     assert wake_snapshot(page)["activeSentinelIds"] == ["sentinel-2"]
 
 
-@pytest.mark.parametrize("path", [pytest.param("", id="analog")])
+@pytest.mark.parametrize("path", ["", "/digital/"], ids=("analog", "digital"))
 def test_rapid_on_then_off_releases_late_sentinel_without_reactivating_ui(
     page: Page, app_url: str, path: str
 ) -> None:
@@ -481,3 +481,36 @@ def test_embed_hides_control_and_never_requests_lock(
 
     set_visibility(page, "visible")
     assert wake_snapshot(page)["requests"] == []
+
+
+@pytest.mark.parametrize("path", ["", "/digital/"], ids=("analog", "digital"))
+def test_already_released_sentinel_is_not_retained_and_allows_reacquire(
+    page: Page, app_url: str, path: str
+) -> None:
+    install_visibility_mock(page)
+    install_wake_lock_mock(page)
+    page.add_init_script("""
+        window.__wakeLockTest.resolveAlreadyReleased = function () {
+            const snap = this.snapshot();
+            const requestId = snap.pendingIds[0];
+            if (!requestId) throw new Error('No pending Wake Lock request');
+            const sentinelId = this.resolve(requestId);
+            this.systemRelease(sentinelId);
+            return sentinelId;
+        };
+    """)
+    open_wake_page(page, app_url, path, saved_intent=False)
+    click_control(page, "label.wake-lock-toggle")
+    page.evaluate("() => window.__wakeLockTest.resolveAlreadyReleased()")
+    flush_promises(page)
+
+    assert page.locator("#wakeLockToggle").is_checked() is True
+    assert wake_snapshot(page)["activeSentinelIds"] == []
+
+    set_visibility(page, "hidden")
+    set_visibility(page, "visible")
+    state = wake_snapshot(page)
+    assert len(state["requests"]) == 2
+    assert state["pendingIds"] == [2]
+    resolve_next(page)
+    assert wake_snapshot(page)["activeSentinelIds"] == ["sentinel-2"]

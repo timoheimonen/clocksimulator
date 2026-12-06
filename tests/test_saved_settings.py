@@ -392,7 +392,10 @@ def test_invalid_saved_data_is_safely_normalized_on_next_write(
 
 @pytest.mark.parametrize(
     ("path", "mutation_selector"),
-    [pytest.param("", "label.theme-toggle", id="analog-theme")],
+    [
+        pytest.param("", "label.theme-toggle", id="analog-theme"),
+        pytest.param("/digital/", "label.theme-toggle", id="digital-theme"),
+    ],
 )
 def test_missing_wake_lock_api_does_not_overwrite_saved_true_intent(
     page: Page,
@@ -401,11 +404,11 @@ def test_missing_wake_lock_api_does_not_overwrite_saved_true_intent(
     mutation_selector: str,
 ) -> None:
     install_missing_wake_lock_api(page)
-    initial = full_settings(wake_lock=True)
-    open_clock(page, app_url, path=path, storage_value=json.dumps(initial))
+    open_clock(page, app_url, path=path, storage_value=json.dumps(full_settings(wake_lock=False)))
     assert page.evaluate("() => window.__wakeLockApiIsAbsent") is True
     assert page.locator("#wakeLockLabel").is_hidden() is True
 
+    replace_saved_settings(page, full_settings(wake_lock=True))
     click_control(page, mutation_selector)
 
     saved = read_saved_settings(page)
