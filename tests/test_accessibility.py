@@ -1326,3 +1326,102 @@ def test_light_and_dark_text_border_and_focus_colors_meet_contrast_contract(
         assert contrast_ratio(
             variables["--clock-border"], variables["--clock-face"]
         ) >= 3
+
+
+@pytest.mark.cross_browser
+def test_dynamic_reduced_motion_clears_css_smooth_sweep_and_restores_cleanly(
+    page: Page,
+    app_url: str,
+) -> None:
+    page.emulate_media(reduced_motion="no-preference")
+    open_clock(page, app_url, "", {"shadows": "false", "seconds": "smooth"})
+    initial = page.evaluate(
+        """() => {
+            const hand = document.getElementById('secondHand');
+            const style = getComputedStyle(hand);
+            return {
+                display: style.display,
+                sweeping: hand.classList.contains('smooth-sweep-a') || hand.classList.contains('smooth-sweep-b'),
+                animationName: style.animationName
+            };
+        }"""
+    )
+    assert initial["display"] != "none"
+    assert initial["sweeping"] is True
+    assert initial["animationName"] != "none"
+
+    page.emulate_media(reduced_motion="reduce")
+    page.wait_for_function(
+        "() => getComputedStyle(document.getElementById('secondHand')).display === 'none'"
+    )
+    reduced = page.evaluate(
+        """() => {
+            const hand = document.getElementById('secondHand');
+            const style = getComputedStyle(hand);
+            return {
+                sweeping: hand.classList.contains('smooth-sweep-a') || hand.classList.contains('smooth-sweep-b'),
+                willChange: style.willChange,
+                toggleDisplay: getComputedStyle(document.querySelector('.second-mode-toggle')).display
+            };
+        }"""
+    )
+    assert reduced == {
+        "sweeping": False,
+        "willChange": "auto",
+        "toggleDisplay": "none",
+    }
+
+    page.emulate_media(reduced_motion="no-preference")
+    page.wait_for_function(
+        "() => document.getElementById('secondHand').classList.contains('smooth-sweep-a') || document.getElementById('secondHand').classList.contains('smooth-sweep-b')"
+    )
+    restored = page.evaluate(
+        """() => {
+            const style = getComputedStyle(document.getElementById('secondHand'));
+            return {
+                display: style.display,
+                animationName: style.animationName,
+                toggleDisplay: getComputedStyle(document.querySelector('.second-mode-toggle')).display
+            };
+        }"""
+    )
+    assert restored["display"] != "none"
+    assert restored["animationName"] != "none"
+    assert restored["toggleDisplay"] == "flex"
+
+
+@pytest.mark.cross_browser
+@pytest.mark.parametrize(("path", "title", "container_selector"), PAGE_CASES)
+def test_menu_and_dialog_opening_animations_run_from_hidden_state(
+    page: Page,
+    app_url: str,
+    path: str,
+    title: str,
+    container_selector: str,
+) -> None:
+    page.emulate_media(reduced_motion="no-preference")
+    open_clock(page, app_url, path)
+    page.mouse.move(50, 50)
+    page.wait_for_function(
+        "() => !document.querySelector('.toggle-wrapper').hasAttribute('inert')"
+    )
+    transitions = page.evaluate(
+        """() => {
+            const aboutBtn = document.getElementById('aboutBtn');
+            const aboutBubble = document.getElementById('aboutBubble');
+            aboutBtn.click();
+            const childProps = Array.from(aboutBubble.children).map(function (child) {
+                return child.getAnimations().map(function (anim) {
+                    return anim.transitionProperty;
+                }).sort();
+            });
+            document.getElementById('embedLink').click();
+            const panel = document.querySelector('#embedOverlay .modal-panel');
+            const panelProps = panel.getAnimations().map(function (anim) {
+                return anim.transitionProperty;
+            }).sort();
+            return { childProps: childProps, panelProps: panelProps };
+        }"""
+    )
+    assert transitions["childProps"] == [["opacity", "transform"]] * 4
+    assert transitions["panelProps"] == ["opacity", "transform"]

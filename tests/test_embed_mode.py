@@ -273,3 +273,50 @@ def test_switching_to_smooth_mode_cancels_wait_for_next_second(page: Page, app_u
     page.wait_for_function(
         "() => document.getElementById('secondHand').style.getPropertyValue('--second-angle') === '3deg'"
     )
+
+
+def test_css_smooth_mode_waits_between_seconds_and_toggles_without_duplicate_timers(
+    page: Page, app_url: str
+) -> None:
+    clock = install_timer_probe(page, "2026-01-01T12:00:00.050Z")
+    install_animation_frame_counter(page, "2026-01-01T12:00:00.050Z")
+    open_page(page, app_url, {"shadows": "false"}, fixed_time="2026-01-01T12:00:00.050Z")
+    page.evaluate(
+        """() => {
+            const toggle = document.getElementById('secondModeToggle');
+            toggle.checked = false;
+            toggle.dispatchEvent(new Event('change'));
+        }"""
+    )
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    smooth_state = page.evaluate(
+        """() => {
+            const hand = document.getElementById('secondHand');
+            return {
+                sweeping: hand.classList.contains('smooth-sweep-a') || hand.classList.contains('smooth-sweep-b'),
+                delay: hand.style.getPropertyValue('--second-sweep-delay')
+            };
+        }"""
+    )
+    assert smooth_state == {"sweeping": True, "delay": "-0.050s"}
+    assert pending_timeout_delays(clock).count(950) == 1
+    assert animation_frame_requests_during(page, 300) <= 1
+
+    clock.set_time("2026-01-01T12:00:00.500Z")
+    page.evaluate(
+        """() => {
+            const toggle = document.getElementById('secondModeToggle');
+            toggle.checked = true;
+            toggle.dispatchEvent(new Event('change'));
+        }"""
+    )
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    sweeping_after_tick = page.evaluate(
+        """() => {
+            const hand = document.getElementById('secondHand');
+            return hand.classList.contains('smooth-sweep-a') || hand.classList.contains('smooth-sweep-b');
+        }"""
+    )
+    assert sweeping_after_tick is False
+    assert pending_timeout_delays(clock).count(950) == 0
+    assert pending_timeout_delays(clock).count(500) == 1

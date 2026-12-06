@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.8 - 2026-12-06
+
+### Fixed
+- Switching the analog second hand mode on clocks with shadows disabled or on dashboards no longer starts a duplicate update loop, and dynamic `prefers-reduced-motion` changes now stop the CSS smooth second hand cleanly instead of leaving it frozen.
+- Restored the menu and modal dialog opening animations in Chromium-based browsers when hidden UI containers use `content-visibility: hidden`, and gated `content-visibility: hidden` on discrete transition support.
+
 ## 1.5.7 - 2026-12-05
 
 ### Changed
