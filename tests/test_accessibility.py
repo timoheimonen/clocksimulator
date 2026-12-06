@@ -6,10 +6,14 @@ import pytest
 from playwright.sync_api import Page
 
 from tests.helpers import (
+    click_control,
+    install_css_motion_suppression,
+    install_resolved_wake_lock_mock,
     install_timer_probe,
     install_visibility_mock,
     open_page,
     press_tab,
+    reveal_controls,
     set_test_time,
 )
 
@@ -39,35 +43,6 @@ def open_clock(
     params: dict[str, str] | None = None,
 ) -> None:
     open_page(page, app_url, params=params, path=path)
-
-
-def mock_wake_lock(page: Page) -> None:
-    page.add_init_script("""
-        Object.defineProperty(navigator, 'wakeLock', {
-            configurable: true,
-            value: {
-                request: function () {
-                    return Promise.resolve({
-                        addEventListener: function () {},
-                        release: function () { return Promise.resolve(); }
-                    });
-                }
-            }
-        });
-    """)
-
-
-def suppress_document_css_motion(page: Page) -> None:
-    page.add_style_tag(
-        content=(
-            "*,:before,:after {"
-            "transition-duration: 0s !important;"
-            "transition-delay: 0s !important;"
-            "animation-duration: 0s !important;"
-            "animation-delay: 0s !important;"
-            "}"
-        )
-    )
 
 
 def active_focus_indicator(page: Page) -> dict[str, object]:
@@ -456,7 +431,7 @@ def test_all_switches_and_about_button_have_keyboard_focus(
     page: Page,
     app_url: str,
 ) -> None:
-    mock_wake_lock(page)
+    install_resolved_wake_lock_mock(page)
     open_clock(page, app_url, "")
     expected_ids = ["themeToggle", "wakeLockToggle", "secondModeToggle", "aboutBtn"]
     for expected_id in expected_ids:
@@ -728,7 +703,7 @@ def test_dialog_keyboard_lifecycle_and_focus_trap(
     overlay_id: str,
     close_id: str,
 ) -> None:
-    mock_wake_lock(page)
+    install_resolved_wake_lock_mock(page)
     open_clock(page, app_url, path)
 
     keyboard_open_dialog(page, link_id)
@@ -792,7 +767,7 @@ def test_dialog_close_methods_restore_inert_focus_and_preview(
     close_id: str,
     close_method: str,
 ) -> None:
-    mock_wake_lock(page)
+    install_resolved_wake_lock_mock(page)
     open_clock(page, app_url, path)
     initial_url = page.url
     keyboard_open_dialog(page, link_id)
@@ -828,7 +803,7 @@ def test_switches_expose_name_state_and_space_activation(
     path: str,
     switch_key: str,
 ) -> None:
-    mock_wake_lock(page)
+    install_resolved_wake_lock_mock(page)
     open_clock(page, app_url, path)
     definitions = {
         "theme": ("themeToggle", "Toggle dark mode", False),
@@ -861,7 +836,7 @@ def test_menu_arrow_keys_move_focus_and_escape_returns_to_menu_button(
     page: Page,
     app_url: str,
 ) -> None:
-    mock_wake_lock(page)
+    install_resolved_wake_lock_mock(page)
     open_clock(page, app_url, "")
     keyboard_open_about(page)
     expected_version = page.locator('meta[name="version"]').get_attribute("content")
@@ -1089,9 +1064,9 @@ def test_dashboard_timezone_native_error_is_tied_to_visibly_labelled_input(
     page: Page,
     app_url: str,
 ) -> None:
-    mock_wake_lock(page)
+    install_resolved_wake_lock_mock(page)
     open_clock(page, app_url, "")
-    suppress_document_css_motion(page)
+    install_css_motion_suppression(page)
     keyboard_open_dialog(page, "dashboardLink")
     timezone_input = page.get_by_role("textbox", name="Timezone", exact=True)
     assert timezone_input.count() == 1
@@ -1153,7 +1128,7 @@ def test_forced_colors_preserve_clock_focus_and_dialog_controls(
     app_url: str,
 ) -> None:
     page.emulate_media(forced_colors="active")
-    mock_wake_lock(page)
+    install_resolved_wake_lock_mock(page)
     open_clock(page, app_url, "")
     assert page.evaluate(
         "() => matchMedia('(forced-colors: active)').matches"
@@ -1190,7 +1165,7 @@ def test_320_by_256_dialog_reflows_without_document_or_panel_overflow(
     app_url: str,
 ) -> None:
     page.set_viewport_size({"width": 320, "height": 256})
-    mock_wake_lock(page)
+    install_resolved_wake_lock_mock(page)
     open_clock(page, app_url, "")
     main_page = page.evaluate("""() => ({
       htmlClient: document.documentElement.clientWidth,
@@ -1210,7 +1185,7 @@ def test_320_by_256_dialog_reflows_without_document_or_panel_overflow(
     }
 
     overlay_id = "dashboardOverlay"
-    suppress_document_css_motion(page)
+    install_css_motion_suppression(page)
     keyboard_open_dialog(page, "dashboardLink")
     assert_dialog_open_state(page, "", overlay_id, "dashboardCloseBtn")
     page.wait_for_function("""overlayId => {
@@ -1401,10 +1376,7 @@ def test_menu_and_dialog_opening_animations_run_from_hidden_state(
 ) -> None:
     page.emulate_media(reduced_motion="no-preference")
     open_clock(page, app_url, path)
-    page.mouse.move(50, 50)
-    page.wait_for_function(
-        "() => !document.querySelector('.toggle-wrapper').hasAttribute('inert')"
-    )
+    reveal_controls(page)
     transitions = page.evaluate(
         """() => {
             const aboutBtn = document.getElementById('aboutBtn');
@@ -1452,9 +1424,9 @@ def test_dialog_close_restores_focus_and_toolbar_after_window_blur(
     title: str,
     container_selector: str,
 ) -> None:
-    mock_wake_lock(page)
+    install_resolved_wake_lock_mock(page)
     open_clock(page, app_url, path)
-    suppress_document_css_motion(page)
+    install_css_motion_suppression(page)
     keyboard_open_dialog(page, "helpLink")
     assert_dialog_open_state(page, path, "helpOverlay", "helpCloseBtn")
     assert page.locator("#timeAnnounce").text_content() == "The time is 12:00"
@@ -1483,9 +1455,9 @@ def test_menu_dismissal_schedules_toolbar_hide_and_tab_out_closes_menu(
     title: str,
     container_selector: str,
 ) -> None:
-    mock_wake_lock(page)
+    install_resolved_wake_lock_mock(page)
     open_clock(page, app_url, path)
-    suppress_document_css_motion(page)
+    install_css_motion_suppression(page)
 
     keyboard_open_about(page)
     press_tab(page)
@@ -1498,9 +1470,7 @@ def test_menu_dismissal_schedules_toolbar_hide_and_tab_out_closes_menu(
         "el => !el.classList.contains('visible') && el.hasAttribute('inert')"
     ) is True
 
-    page.mouse.move(20, 20)
-    page.wait_for_function("() => !document.querySelector('.toggle-wrapper').hasAttribute('inert')")
-    page.locator("#aboutBtn").click()
+    click_control(page, "#aboutBtn")
     assert page.locator("#aboutBubble.visible").count() == 1
 
     page.mouse.click(500, 500)
@@ -1552,7 +1522,7 @@ def test_320px_dashboard_builder_long_timezone_chip_does_not_overflow(
 ) -> None:
     page.set_viewport_size({"width": 320, "height": 480})
     open_clock(page, app_url, "")
-    suppress_document_css_motion(page)
+    install_css_motion_suppression(page)
     page.evaluate("() => document.getElementById('dashboardLink').click()")
     page.locator("#dashboardOverlay.visible").wait_for()
     tz_input = page.locator("#dashboardTzInput")

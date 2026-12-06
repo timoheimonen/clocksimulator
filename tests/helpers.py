@@ -2,13 +2,24 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from playwright.sync_api import Page
 
 
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+SETTINGS_KEY = "clocksimulator-user-settings"
 DEFAULT_FIXED_TIME = "2026-01-01T12:00:00Z"
+CSS_MOTION_SUPPRESSION = (
+    "*,:before,:after {"
+    "transition-duration: 0s !important;"
+    "transition-delay: 0s !important;"
+    "animation-duration: 0s !important;"
+    "animation-delay: 0s !important;"
+    "}"
+)
 
 
 @dataclass(frozen=True)
@@ -28,12 +39,6 @@ class TestClock:
 
     def set_time(self, value: str) -> None:
         self.page.clock.set_fixed_time(value)
-
-    def advance(self, milliseconds: int) -> None:
-        self.page.clock.run_for(milliseconds)
-
-    def fast_forward(self, milliseconds: int) -> None:
-        self.page.clock.fast_forward(milliseconds)
 
     def timers(self) -> list[TimerRecord]:
         raw_records = self.page.evaluate(
@@ -148,16 +153,12 @@ def install_timer_probe(
 
 
 def install_css_motion_suppression(page: Page) -> None:
-    page.add_init_script("""(() => {
+    script = """(cssText => {
         function suppress() {
-            if (!document.head) return;
+            if (!document.head || document.getElementById('testSuppressMotion')) return;
             const style = document.createElement('style');
-            style.textContent = '*,:before,:after {' +
-                'transition-duration: 0s !important;' +
-                'transition-delay: 0s !important;' +
-                'animation-duration: 0s !important;' +
-                'animation-delay: 0s !important;' +
-                '}';
+            style.id = 'testSuppressMotion';
+            style.textContent = cssText;
             document.head.appendChild(style);
         }
         if (document.readyState === 'loading') {
@@ -165,7 +166,70 @@ def install_css_motion_suppression(page: Page) -> None:
         } else {
             suppress();
         }
-    })();""")
+    })(%s);""" % json.dumps(CSS_MOTION_SUPPRESSION)
+    page.add_init_script(script)
+    page.evaluate(script)
+
+
+def install_resolved_wake_lock_mock(page: Page) -> None:
+    page.add_init_script("""
+        Object.defineProperty(navigator, 'wakeLock', {
+            configurable: true,
+            value: {
+                request: function(type) {
+                    window.__resolvedWakeLockRequests =
+                        (window.__resolvedWakeLockRequests || []).concat(type);
+                    return Promise.resolve({
+                        addEventListener: function() {},
+                        release: function() { return Promise.resolve(); }
+                    });
+                }
+            }
+        });
+    """)
+
+
+def install_missing_wake_lock_api(page: Page) -> None:
+    page.add_init_script("""
+        try { delete navigator.wakeLock; } catch (e) {}
+        try { delete Navigator.prototype.wakeLock; } catch (e) {}
+        window.__wakeLockApiIsAbsent = !('wakeLock' in navigator);
+    """)
+
+
+def reveal_controls(page: Page) -> None:
+    page.mouse.move(20, 20)
+    page.wait_for_function(
+        "() => !document.querySelector('.toggle-wrapper').hasAttribute('inert')"
+    )
+
+
+def click_control(page: Page, selector: str) -> None:
+    reveal_controls(page)
+    page.locator(selector).click()
+
+
+def theme_name(page: Page) -> str:
+    return page.evaluate("""() => document.documentElement.classList.contains('dark-mode')
+        ? 'dark'
+        : document.documentElement.classList.contains('transparent-mode')
+            ? 'transparent'
+            : 'light'
+    """)
+
+
+def assert_theme(page: Page, expected: str) -> None:
+    state = page.evaluate("""() => ({
+        dark: document.documentElement.classList.contains('dark-mode'),
+        transparent: document.documentElement.classList.contains('transparent-mode'),
+        toggle: document.getElementById('themeToggle').checked
+    })""")
+    if expected == "dark":
+        assert state == {"dark": True, "transparent": False, "toggle": True}
+    elif expected == "light":
+        assert state == {"dark": False, "transparent": False, "toggle": False}
+    else:
+        assert state == {"dark": False, "transparent": True, "toggle": False}
 
 
 def press_tab(page: Page, reverse: bool = False) -> None:

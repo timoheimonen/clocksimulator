@@ -4,6 +4,7 @@ import pytest
 from playwright.sync_api import Page
 
 from tests.helpers import (
+    SETTINGS_KEY,
     install_timer_probe,
     open_page,
     set_test_time,
@@ -139,7 +140,7 @@ def test_digital_saved_settings_seconds_hidden(page: Page, app_url: str) -> None
         page,
         app_url,
         localStorage_items={
-            "clocksimulator-user-settings": '{"theme":"light","wakeLock":false,"secondModeTick":true,"digitalShowSeconds":false}'
+            SETTINGS_KEY: '{"theme":"light","wakeLock":false,"secondModeTick":true,"digitalShowSeconds":false}'
         },
     )
     assert digital_text(page) == "12:00"

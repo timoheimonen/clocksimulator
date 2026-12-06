@@ -4,7 +4,6 @@ from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
-from pathlib import Path
 import threading
 from typing import Iterator
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
@@ -15,6 +14,7 @@ import pytest
 from playwright.sync_api import FrameLocator, Page
 
 from tests.helpers import (
+    REPOSITORY_ROOT,
     install_css_motion_suppression,
     install_test_clock,
     install_timer_probe,
@@ -253,7 +253,7 @@ def install_clipboard_mock(page: Page, mode: str) -> None:
 
 @pytest.fixture(scope="session")
 def iframe_harness_url() -> Iterator[str]:
-    public_dir = Path(__file__).resolve().parents[1] / "public"
+    public_dir = REPOSITORY_ROOT / "public"
     harness = """<!doctype html>
 <html><head><meta charset="utf-8"><title>Iframe harness</title>
 <style>

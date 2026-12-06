@@ -6,13 +6,16 @@ import pytest
 from playwright.sync_api import Page
 
 from tests.helpers import (
+    SETTINGS_KEY,
+    click_control,
     install_css_motion_suppression,
+    install_missing_wake_lock_api,
     install_visibility_mock,
     open_page,
+    reveal_controls,
 )
 
 
-SETTINGS_KEY = "clocksimulator-user-settings"
 pytestmark = pytest.mark.cross_browser
 
 
@@ -31,14 +34,6 @@ def settings_with_wake_lock(enabled: bool) -> str:
         },
         separators=(",", ":"),
     )
-
-
-def install_missing_wake_lock_api(page: Page) -> None:
-    page.add_init_script("""
-        try { delete navigator.wakeLock; } catch (e) {}
-        try { delete Navigator.prototype.wakeLock; } catch (e) {}
-        window.__wakeLockApiIsAbsent = !('wakeLock' in navigator);
-    """)
 
 
 def install_wake_lock_mock(page: Page) -> None:
@@ -212,18 +207,6 @@ def open_wake_page(
         params=params,
         localStorage_items=items,
     )
-
-
-def reveal_controls(page: Page) -> None:
-    page.mouse.move(20, 20)
-    page.wait_for_function(
-        "() => !document.querySelector('.toggle-wrapper').hasAttribute('inert')"
-    )
-
-
-def click_control(page: Page, selector: str) -> None:
-    reveal_controls(page)
-    page.locator(selector).click()
 
 
 def flush_promises(page: Page) -> None:

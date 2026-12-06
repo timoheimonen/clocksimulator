@@ -3,7 +3,14 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import Page
 
-from tests.helpers import install_test_clock, install_timer_probe, open_page, set_test_time
+from tests.helpers import (
+    click_control,
+    install_test_clock,
+    install_timer_probe,
+    open_page,
+    set_test_time,
+    theme_name,
+)
 
 
 def hand_angle(page: Page, selector: str) -> float:
@@ -79,11 +86,7 @@ def test_secondcolor_is_ignored_outside_transparent_theme_and_cleared_by_theme_s
 
     open_page(page, app_url, {"theme": "transparent", "secondcolor": "00ff00"})
     assert page.locator("html").get_attribute("data-second-color") == "custom"
-    page.mouse.move(20, 20)
-    page.wait_for_function(
-        "() => !document.querySelector('.toggle-wrapper').hasAttribute('inert')"
-    )
-    page.locator(".theme-toggle").click()
+    click_control(page, ".theme-toggle")
     assert page.locator("html").get_attribute("data-second-color") is None
     assert page.locator("html").evaluate(
         "element => element.style.getPropertyValue('--custom-second-color')"
@@ -132,8 +135,7 @@ def test_embed_mode_all_params_combined(page: Page, app_url: str) -> None:
     })
     assert page.evaluate("() => document.body.classList.contains('embed-mode')") is True
     assert page.evaluate("() => document.querySelector('.toggle-wrapper').offsetWidth") == 0
-    assert page.evaluate("() => document.documentElement.classList.contains('dark-mode')") is False
-    assert page.evaluate("() => document.documentElement.classList.contains('transparent-mode')") is False
+    assert theme_name(page) == "light"
     assert page.locator("#secondHand").evaluate(
         "element => getComputedStyle(element).display"
     ) == "none"

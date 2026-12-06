@@ -2,6 +2,12 @@
 
 ## 1.5.9 - 2026-12-06
 
+### Changed
+- Consolidated duplicate initial URL parameter, `localStorage`, media query, and service worker startup logic across both standalone clock pages so theme and settings initialization runs once before first paint without repeated reads.
+- Removed unused CSS custom properties and rules, merged split top-level stylesheet blocks, and unified shared timezone, toolbar state, modal dialog, validation, and clock rendering helpers within `public/index.html` and `public/digital/index.html` while keeping both pages independent single-file apps.
+- Updated the Terms of Service (`/TOS`) to cover both the analog and digital clocks and list `public/digital/index.html` alongside `public/index.html` and `public/sw.js`.
+- Deduplicated shared test helpers and constants in `tests/` and added static contract checks for standalone clock pages and legal-page open-source file references.
+
 ### Fixed
 - Analog dashboards with `shadows=true` now keep distinct per-clock SVG shadow filters and compute hand shadow directions from each clock's own timezone time, and dynamic `prefers-reduced-motion` changes now toggle shadows and burn-in pixel shifting cleanly on both clocks.
 - Analog clocks and dashboards now place the dashboard grid inside `<main>`, sample a single timestamp per update across second/minute/hour hands, and refresh `aria-label`, live announcements, and day/night indicators reliably across hour-only time jumps while silencing background live-region updates when a modal dialog is open.
