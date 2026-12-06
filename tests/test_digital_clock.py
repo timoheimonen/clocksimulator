@@ -4,6 +4,8 @@ import pytest
 from playwright.sync_api import Page
 
 from tests.helpers import (
+    SETTINGS_KEY,
+    install_timer_probe,
     open_page,
     set_test_time,
 )
@@ -138,7 +140,7 @@ def test_digital_saved_settings_seconds_hidden(page: Page, app_url: str) -> None
         page,
         app_url,
         localStorage_items={
-            "clocksimulator-user-settings": '{"theme":"light","wakeLock":false,"secondModeTick":true,"digitalShowSeconds":false}'
+            SETTINGS_KEY: '{"theme":"light","wakeLock":false,"secondModeTick":true,"digitalShowSeconds":false}'
         },
     )
     assert digital_text(page) == "12:00"
@@ -261,3 +263,146 @@ def test_digital_dashboard_all_invalid_timezone_falls_back(page: Page, app_url: 
     assert page.locator("#digitalContainer").get_attribute("aria-label") == (
         "The time is 12:00:00"
     )
+
+
+def test_digital_schedule_uses_render_timestamp_across_minute_boundary(
+    page: Page,
+    app_url: str,
+) -> None:
+    clock = install_timer_probe(page, "2026-01-01T12:00:59.999Z", manual=True)
+    open_digital(
+        page,
+        app_url,
+        {"seconds": "hide", "embed": "true"},
+        fixed_time="2026-01-01T12:00:59.999Z",
+    )
+    assert digital_text(page) == "12:00"
+    delays = [
+        record.delay
+        for record in clock.timers()
+        if record.kind == "timeout" and record.calls == 0 and not record.cleared
+    ]
+    assert delays == [1]
+
+
+def test_digital_background_initial_load_pauses_ticks_until_visible(
+    page: Page,
+    app_url: str,
+) -> None:
+    page.add_init_script("""
+        (function () {
+            let state = 'hidden';
+            Object.defineProperty(document, 'visibilityState', {
+                configurable: true,
+                get: function () { return state; }
+            });
+            Object.defineProperty(document, 'hidden', {
+                configurable: true,
+                get: function () { return state !== 'visible'; }
+            });
+            window.__setHiddenInitVisibility = function (next) {
+                state = next;
+                document.dispatchEvent(new Event('visibilitychange'));
+            };
+        })();
+    """)
+    clock = install_timer_probe(page, "2026-01-01T12:00:00.250Z", manual=True)
+    open_digital(
+        page,
+        app_url,
+        {"embed": "true"},
+        fixed_time="2026-01-01T12:00:00.250Z",
+    )
+    active_while_hidden = [
+        record.delay
+        for record in clock.timers()
+        if record.kind == "timeout" and not record.cleared
+    ]
+    assert active_while_hidden == []
+
+    page.evaluate("() => window.__setHiddenInitVisibility('visible')")
+    active_when_visible = [
+        record.delay
+        for record in clock.timers()
+        if record.kind == "timeout" and not record.cleared
+    ]
+    assert active_when_visible == [750]
+
+
+def test_digital_zero_size_initial_box_refits_when_revealed(
+    page: Page,
+    app_url: str,
+) -> None:
+    page.add_init_script("""
+        const observer = new MutationObserver(function () {
+            if (document.head && !document.getElementById('hideContainerTest')) {
+                const style = document.createElement('style');
+                style.id = 'hideContainerTest';
+                style.textContent = '#digitalContainer { display: none !important; }';
+                document.head.appendChild(style);
+                observer.disconnect();
+            }
+        });
+        observer.observe(document, { childList: true, subtree: true });
+    """)
+    open_digital(page, app_url, {"embed": "true", "tz": "Europe/Helsinki", "daynight": "show"})
+    assert page.evaluate(
+        "() => document.getElementById('digitalContainer').style.getPropertyValue('--digital-meta-offset')"
+    ) == ""
+
+    page.evaluate("() => document.getElementById('hideContainerTest').remove()")
+    set_test_time(page, "2026-01-01T12:00:01Z", advance_milliseconds=1000)
+    offset = page.evaluate(
+        "() => document.getElementById('digitalContainer').style.getPropertyValue('--digital-meta-offset')"
+    )
+    assert offset.endswith("px")
+    assert float(offset.removesuffix("px")) > 0
+
+
+@pytest.mark.parametrize(
+    ("width", "height"),
+    [
+        pytest.param(360, 80, id="wide-min-height"),
+        pytest.param(120, 80, id="min-width-min-height"),
+    ],
+)
+def test_digital_minimum_embed_dimensions_do_not_clip_meta_or_overflow(
+    page: Page,
+    app_url: str,
+    width: int,
+    height: int,
+) -> None:
+    page.set_viewport_size({"width": width, "height": height})
+    open_digital(
+        page,
+        app_url,
+        {
+            "embed": "true",
+            "tz": "America/Argentina/Buenos_Aires",
+            "daynight": "show",
+            "border": "show",
+        },
+    )
+    geometry = page.evaluate("""() => {
+        const container = document.getElementById('digitalContainer').getBoundingClientRect();
+        const time = document.getElementById('digitalTime').getBoundingClientRect();
+        const meta = document.getElementById('digitalMeta').getBoundingClientRect();
+        return {
+            scrollWidth: document.documentElement.scrollWidth,
+            scrollHeight: document.documentElement.scrollHeight,
+            innerWidth: window.innerWidth,
+            innerHeight: window.innerHeight,
+            containerBottom: container.bottom,
+            timeBottom: time.bottom,
+            metaTop: meta.top,
+            metaBottom: meta.bottom,
+            metaLeft: meta.left,
+            metaRight: meta.right
+        };
+    }""")
+    assert geometry["scrollWidth"] <= geometry["innerWidth"]
+    assert geometry["scrollHeight"] <= geometry["innerHeight"]
+    assert geometry["metaTop"] >= geometry["timeBottom"] - 1
+    assert geometry["metaBottom"] <= geometry["containerBottom"]
+    assert geometry["metaLeft"] >= 0
+    assert geometry["metaRight"] <= geometry["innerWidth"]

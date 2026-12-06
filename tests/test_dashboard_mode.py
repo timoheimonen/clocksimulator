@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import Page
 
-from tests.helpers import open_page
+from tests.helpers import open_page, set_test_time
 
 
 TIMEZONES = "UTC,Europe/Helsinki"
@@ -309,3 +309,89 @@ def test_dashboard_second_angle_is_scoped_to_second_hands(page: Page, app_url: s
         "hands": ["42deg", "42deg"],
         "computed": ["42deg", "42deg"],
     }
+
+
+@pytest.mark.cross_browser
+def test_dashboard_per_clock_shadow_directions_reflect_each_timezone_and_reduced_motion(
+    page: Page,
+    app_url: str,
+) -> None:
+    page.emulate_media(reduced_motion="no-preference")
+    open_page(
+        page,
+        app_url,
+        {"tz": "UTC,America/New_York,Asia/Tokyo", "shadows": "true"},
+        fixed_time="2026-01-01T12:00:00Z",
+    )
+    state = page.evaluate("""() => {
+        const cells = Array.from(document.querySelectorAll('.clock-grid .clock-cell'));
+        return cells.map(cell => {
+            const filters = Array.from(cell.querySelectorAll('defs filter')).map(f => f.id);
+            const drops = Array.from(cell.querySelectorAll('defs feDropShadow')).map(ds => [
+                parseFloat(ds.getAttribute('dx')),
+                parseFloat(ds.getAttribute('dy'))
+            ]);
+            const refs = Array.from(cell.querySelectorAll('[filter]')).map(el => el.getAttribute('filter'));
+            return { filters: filters, drops: drops, refs: refs };
+        });
+    }""")
+    assert len(state) == 3
+    all_filter_ids = [fid for item in state for fid in item["filters"]]
+    assert len(all_filter_ids) == 12
+    assert len(set(all_filter_ids)) == 12
+    for item in state:
+        assert item["refs"] == [f"url(#{fid})" for fid in item["filters"]]
+        assert any(dx != 0 or dy != 0 for dx, dy in item["drops"])
+    assert state[0]["drops"] != state[1]["drops"]
+    assert state[1]["drops"] != state[2]["drops"]
+
+    page.emulate_media(reduced_motion="reduce")
+    page.wait_for_function("() => document.querySelectorAll('.clock-grid [filter]').length === 0")
+
+    page.emulate_media(reduced_motion="no-preference")
+    page.wait_for_function("() => document.querySelectorAll('.clock-grid [filter]').length === 12")
+
+
+def test_analog_hour_only_jump_updates_aria_label_live_region_and_daynight(
+    page: Page,
+    app_url: str,
+) -> None:
+    open_page(
+        page,
+        app_url,
+        {"daynight": "show"},
+        fixed_time="2026-01-01T05:15:00Z",
+    )
+    assert page.locator("#clock").get_attribute("aria-label") == "The time is 05:15"
+    assert page.locator("#timeAnnounce").text_content() == "The time is 05:15"
+    assert page.locator("#moonIcon").get_attribute("display") == "inline"
+
+    set_test_time(page, "2026-01-01T06:15:00Z")
+    page.wait_for_function(
+        "() => document.getElementById('clock').getAttribute('aria-label') === 'The time is 06:15'"
+    )
+    assert page.locator("#timeAnnounce").text_content() == "The time is 06:15"
+    assert page.locator("#sunIcon").get_attribute("display") == "inline"
+    assert page.locator("#moonIcon").get_attribute("display") == "none"
+
+    open_page(
+        page,
+        app_url,
+        {"tz": "UTC,America/New_York", "daynight": "show"},
+        fixed_time="2026-01-01T05:15:00Z",
+    )
+    assert page.locator(".clock-grid svg").evaluate_all(
+        "elements => elements.map(el => el.getAttribute('aria-label'))"
+    ) == ["UTC: 05:15", "New York: 00:15"]
+
+    set_test_time(page, "2026-01-01T06:15:00Z", advance_milliseconds=1000)
+    page.wait_for_function("""() => {
+        const labels = Array.from(document.querySelectorAll('.clock-grid svg')).map(
+            el => el.getAttribute('aria-label')
+        );
+        return labels[0] === 'UTC: 06:15' && labels[1] === 'New York: 01:15';
+    }""")
+    assert page.locator("#timeAnnounce").text_content() == "UTC 06:15, New York 01:15"
+    assert page.locator(".clock-grid .sun-icon").evaluate_all(
+        "elements => elements.map(el => el.getAttribute('display'))"
+    ) == ["inline", "none"]

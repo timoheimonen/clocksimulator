@@ -8,9 +8,9 @@ import subprocess
 import pytest
 
 from tests.conftest import BrowserError, assert_expected_browser_errors
+from tests.helpers import REPOSITORY_ROOT
 
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 TEST_WRAPPER = REPOSITORY_ROOT / "run_tests.sh"
 RELEASE_WRAPPER = REPOSITORY_ROOT / "run_release_tests.sh"
 

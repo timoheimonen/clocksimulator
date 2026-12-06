@@ -8,8 +8,9 @@ import xml.etree.ElementTree as ET
 
 from PIL import Image
 
+from tests.helpers import REPOSITORY_ROOT
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+
 PUBLIC_ROOT = REPOSITORY_ROOT / "public"
 SITE_ORIGIN = "https://clocksimulator.com"
 SITEMAP_NAMESPACE = "http://www.sitemaps.org/schemas/sitemap/0.9"
@@ -224,3 +225,47 @@ def test_brand_metadata_and_manifest_use_clocksimulator_com() -> None:
     manifest = json.loads((PUBLIC_ROOT / "manifest.json").read_text(encoding="utf-8"))
     assert manifest.get("name") == "Clocksimulator.com"
     assert manifest.get("short_name") == "Clocksimulator.com"
+
+
+def test_public_html_license_headers_and_root_manifest_links() -> None:
+    for page_path in (
+        PUBLIC_ROOT / "index.html",
+        PUBLIC_ROOT / "digital" / "index.html",
+        PUBLIC_ROOT / "privacy.html",
+        PUBLIC_ROOT / "TOS.html",
+    ):
+        text = page_path.read_text(encoding="utf-8")
+        assert text.startswith("<!--\nMIT License\n"), (
+            f"{page_path.relative_to(REPOSITORY_ROOT)} must start with the MIT license header"
+        )
+
+    for clock_path in (PUBLIC_ROOT / "index.html", PUBLIC_ROOT / "digital" / "index.html"):
+        html = clock_path.read_text(encoding="utf-8")
+        assert '<link rel="manifest" href="/manifest.json">' in html, (
+            f"{clock_path.relative_to(REPOSITORY_ROOT)} must link to /manifest.json"
+        )
+
+
+def test_clock_pages_remain_standalone_and_legal_pages_list_open_source_files() -> None:
+    for clock_path in (PUBLIC_ROOT / "index.html", PUBLIC_ROOT / "digital" / "index.html"):
+        html = clock_path.read_text(encoding="utf-8")
+        assert not re.search(r"<script\b[^>]*\bsrc\s*=", html, re.IGNORECASE), (
+            f"{clock_path.relative_to(REPOSITORY_ROOT)} must not load external scripts"
+        )
+        assert not re.search(
+            r"<link\b[^>]*\brel\s*=\s*['\"]?stylesheet\b", html, re.IGNORECASE
+        ), (
+            f"{clock_path.relative_to(REPOSITORY_ROOT)} must not load external stylesheets"
+        )
+
+    expected_open_source_files = (
+        "<code>public/index.html</code>",
+        "<code>public/digital/index.html</code>",
+        "<code>public/sw.js</code>",
+    )
+    for legal_path in (PUBLIC_ROOT / "privacy.html", PUBLIC_ROOT / "TOS.html"):
+        html = legal_path.read_text(encoding="utf-8")
+        for expected_entry in expected_open_source_files:
+            assert expected_entry in html, (
+                f"{legal_path.relative_to(REPOSITORY_ROOT)} must reference {expected_entry}"
+            )

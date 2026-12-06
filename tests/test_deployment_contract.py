@@ -18,10 +18,11 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 import pytest
 from playwright.sync_api import Page
 
+from tests.helpers import REPOSITORY_ROOT
+
 
 pytestmark = [pytest.mark.deployment, pytest.mark.chromium_only]
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 WRANGLER_VERSION = "4.28.0"
 
 

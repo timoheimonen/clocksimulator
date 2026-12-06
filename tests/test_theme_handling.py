@@ -6,11 +6,13 @@ import pytest
 from playwright.sync_api import Page, Route
 
 from tests.helpers import (
+    SETTINGS_KEY,
     build_clock_url,
     expected_clock_count,
     install_test_clock,
     navigate_clock_page,
     seed_local_storage,
+    theme_name,
 )
 
 
@@ -87,15 +89,6 @@ THEME_PRIORITY_CASES = [
         id="storage-exception-falls-back-to-os",
     ),
 ]
-
-
-def theme_name(page: Page) -> str:
-    return page.evaluate("""() => document.documentElement.classList.contains('dark-mode')
-        ? 'dark'
-        : document.documentElement.classList.contains('transparent-mode')
-            ? 'transparent'
-            : 'light'
-    """)
 
 
 def open_with_theme_probe(
@@ -211,9 +204,9 @@ def open_with_theme_probe(
 
     stored_items: dict[str, str] = {}
     if "storage_value" in case:
-        stored_items["clocksimulator-user-settings"] = str(case["storage_value"])
+        stored_items[SETTINGS_KEY] = str(case["storage_value"])
     elif "stored" in case:
-        stored_items["clocksimulator-user-settings"] = json.dumps(
+        stored_items[SETTINGS_KEY] = json.dumps(
             {"theme": case["stored"], "unrelated": "preserved"}
         )
 
@@ -328,7 +321,7 @@ def test_transparent_clock_color_before_first_paint_and_rendered_without_storage
     assert result["headClockColor"] == expected_state
     assert result["finalClockColor"] == expected_state
     assert page.evaluate(
-        "() => localStorage.getItem('clocksimulator-user-settings')"
+        "key => localStorage.getItem(key)", SETTINGS_KEY
     ) == raw_settings
     assert page.locator("#saveSettingsToggle").is_disabled() is True
     assert page.locator("html, body").evaluate_all(
@@ -424,3 +417,45 @@ def test_theme_switch_updates_class_and_checked_state(
     assert theme_name(page) == "dark"
     assert switch.is_checked() is True
     assert page.locator("html").get_attribute("data-clock-color") is None
+
+
+@pytest.mark.cross_browser
+@pytest.mark.parametrize("path", PAGE_PATHS)
+def test_dynamic_system_color_scheme_updates_unpinned_theme_only(
+    page: Page,
+    app_url: str,
+    path: str,
+) -> None:
+    page.emulate_media(color_scheme="light")
+    install_test_clock(page)
+    seed_local_storage(page, app_url)
+    navigate_clock_page(page, build_clock_url(app_url, path))
+
+    switch = page.locator("#themeToggle")
+    assert theme_name(page) == "light"
+    assert switch.is_checked() is False
+
+    page.emulate_media(color_scheme="dark")
+    page.wait_for_function("() => document.documentElement.classList.contains('dark-mode')")
+    assert theme_name(page) == "dark"
+    assert switch.is_checked() is True
+
+    page.emulate_media(color_scheme="light")
+    page.wait_for_function("() => !document.documentElement.classList.contains('dark-mode')")
+    assert theme_name(page) == "light"
+    assert switch.is_checked() is False
+
+    page.evaluate("() => document.getElementById('themeToggle').click()")
+    assert theme_name(page) == "dark"
+    assert switch.is_checked() is True
+
+    page.emulate_media(color_scheme="light")
+    assert page.evaluate("() => window.matchMedia('(prefers-color-scheme: dark)').matches") is False
+    assert theme_name(page) == "dark"
+    assert switch.is_checked() is True
+
+    navigate_clock_page(page, build_clock_url(app_url, path, {"theme": "light"}))
+    page.emulate_media(color_scheme="dark")
+    assert page.evaluate("() => window.matchMedia('(prefers-color-scheme: dark)').matches") is True
+    assert theme_name(page) == "light"
+    assert switch.is_checked() is False
