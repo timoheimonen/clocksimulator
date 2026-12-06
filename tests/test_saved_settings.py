@@ -6,7 +6,12 @@ import pytest
 from playwright.sync_api import Page
 
 from tests.helpers import (
+    SETTINGS_KEY,
+    assert_theme,
     build_clock_url,
+    click_control,
+    install_missing_wake_lock_api,
+    install_resolved_wake_lock_mock,
     navigate_clock_page,
     open_page,
     reload_clock_page,
@@ -14,7 +19,6 @@ from tests.helpers import (
 )
 
 
-SETTINGS_KEY = "clocksimulator-user-settings"
 SENTINEL_KEY = "unrelated-application-state"
 KNOWN_FIELDS = {"theme", "wakeLock", "secondModeTick", "digitalShowSeconds"}
 
@@ -54,14 +58,6 @@ def open_clock(
     )
 
 
-def click_control(page: Page, selector: str) -> None:
-    page.mouse.move(20, 20)
-    page.wait_for_function(
-        "() => !document.querySelector('.toggle-wrapper').hasAttribute('inert')"
-    )
-    page.locator(selector).click()
-
-
 def open_about(page: Page) -> None:
     if page.locator("#aboutBtn").get_attribute("aria-expanded") != "true":
         click_control(page, "#aboutBtn")
@@ -87,46 +83,6 @@ def replace_saved_settings(page: Page, settings: dict[str, object]) -> None:
         "([key, value]) => localStorage.setItem(key, value)",
         [SETTINGS_KEY, json.dumps(settings, separators=(",", ":"))],
     )
-
-
-def install_resolved_wake_lock_mock(page: Page) -> None:
-    page.add_init_script("""
-        Object.defineProperty(navigator, 'wakeLock', {
-            configurable: true,
-            value: {
-                request: function(type) {
-                    window.__resolvedWakeLockRequests =
-                        (window.__resolvedWakeLockRequests || []).concat(type);
-                    return Promise.resolve({
-                        addEventListener: function() {},
-                        release: function() { return Promise.resolve(); }
-                    });
-                }
-            }
-        });
-    """)
-
-
-def install_missing_wake_lock_api(page: Page) -> None:
-    page.add_init_script("""
-        try { delete navigator.wakeLock; } catch (e) {}
-        try { delete Navigator.prototype.wakeLock; } catch (e) {}
-        window.__wakeLockApiIsAbsent = !('wakeLock' in navigator);
-    """)
-
-
-def assert_theme(page: Page, expected: str) -> None:
-    state = page.evaluate("""() => ({
-        dark: document.documentElement.classList.contains('dark-mode'),
-        transparent: document.documentElement.classList.contains('transparent-mode'),
-        toggle: document.getElementById('themeToggle').checked
-    })""")
-    if expected == "dark":
-        assert state == {"dark": True, "transparent": False, "toggle": True}
-    elif expected == "light":
-        assert state == {"dark": False, "transparent": False, "toggle": False}
-    else:
-        assert state == {"dark": False, "transparent": True, "toggle": False}
 
 
 def assert_common_controls(
@@ -392,7 +348,10 @@ def test_invalid_saved_data_is_safely_normalized_on_next_write(
 
 @pytest.mark.parametrize(
     ("path", "mutation_selector"),
-    [pytest.param("", "label.theme-toggle", id="analog-theme")],
+    [
+        pytest.param("", "label.theme-toggle", id="analog-theme"),
+        pytest.param("/digital/", "label.theme-toggle", id="digital-theme"),
+    ],
 )
 def test_missing_wake_lock_api_does_not_overwrite_saved_true_intent(
     page: Page,
@@ -401,11 +360,11 @@ def test_missing_wake_lock_api_does_not_overwrite_saved_true_intent(
     mutation_selector: str,
 ) -> None:
     install_missing_wake_lock_api(page)
-    initial = full_settings(wake_lock=True)
-    open_clock(page, app_url, path=path, storage_value=json.dumps(initial))
+    open_clock(page, app_url, path=path, storage_value=json.dumps(full_settings(wake_lock=False)))
     assert page.evaluate("() => window.__wakeLockApiIsAbsent") is True
     assert page.locator("#wakeLockLabel").is_hidden() is True
 
+    replace_saved_settings(page, full_settings(wake_lock=True))
     click_control(page, mutation_selector)
 
     saved = read_saved_settings(page)

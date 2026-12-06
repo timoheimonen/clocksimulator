@@ -294,11 +294,25 @@ def test_non_ok_runtime_network_response_does_not_create_cache_entry(
             id="privacy-policy-public",
         ),
         pytest.param(
+            "/privacy/",
+            "Privacy Policy - clocksimulator.com",
+            "main h1",
+            "Privacy Policy",
+            id="privacy-policy-trailing-slash",
+        ),
+        pytest.param(
             "/TOS.html?source=test",
             "Terms of Service - clocksimulator.com",
             "main h1",
             "Terms of Service",
             id="terms-of-service-legacy-query",
+        ),
+        pytest.param(
+            "/TOS/",
+            "Terms of Service - clocksimulator.com",
+            "main h1",
+            "Terms of Service",
+            id="terms-of-service-trailing-slash",
         ),
         pytest.param(
             "/unknown-offline-route",
@@ -369,3 +383,31 @@ def test_online_navigation_remains_network_first(
         "main h1",
         "Privacy Policy",
     )
+
+
+def test_runtime_cache_trim_evicts_queried_precache_paths_and_keeps_precache(
+    service_worker_page: Page, app_url: str
+) -> None:
+    prepare_controlled_page(service_worker_page, app_url)
+    cache_name = current_cache_name(service_worker_page)
+    result = service_worker_page.evaluate(
+        """async (name) => {
+            for (let index = 0; index < 70; index++) {
+                const response = await fetch('/manifest.json?bust=' + index);
+                if (!response.ok) throw new Error('Unexpected status ' + response.status);
+            }
+            const cache = await caches.open(name);
+            const keys = (await cache.keys()).map(request => {
+                const url = new URL(request.url);
+                return url.pathname + url.search;
+            });
+            return keys;
+        }""",
+        cache_name,
+    )
+    precache_present = EXPECTED_PRECACHE_PATHS.issubset(set(result))
+    runtime_keys = [key for key in result if key not in EXPECTED_PRECACHE_PATHS]
+    assert precache_present is True
+    assert len(runtime_keys) <= 64
+    assert "/manifest.json?bust=69" in runtime_keys
+    assert "/manifest.json?bust=0" not in runtime_keys
