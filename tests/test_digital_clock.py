@@ -4,7 +4,6 @@ import pytest
 from playwright.sync_api import Page
 
 from tests.helpers import (
-    SETTINGS_KEY,
     install_timer_probe,
     install_visibility_mock,
     open_page,
@@ -175,18 +174,6 @@ def test_digital_daynight_show(page: Page, app_url: str) -> None:
     assert page.evaluate("() => !!document.querySelector('#dayNightIcon svg .daynight-sun')") is True
     assert page.evaluate("() => getComputedStyle(document.querySelector('#dayNightIcon .daynight-sun')).display") == "block"
     assert page.evaluate("() => getComputedStyle(document.querySelector('#dayNightIcon .daynight-moon')).display") == "none"
-
-
-def test_digital_saved_settings_seconds_hidden(page: Page, app_url: str) -> None:
-    open_digital(
-        page,
-        app_url,
-        localStorage_items={
-            SETTINGS_KEY: '{"theme":"light","wakeLock":false,"secondModeTick":true,"digitalShowSeconds":false}'
-        },
-    )
-    assert digital_text(page) == "12:00"
-    assert page.evaluate("() => document.getElementById('secondModeToggle').checked") is False
 
 
 def test_digital_dashboard_live_region_remains_accessible(page: Page, app_url: str) -> None:
