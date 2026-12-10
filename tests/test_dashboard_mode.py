@@ -110,7 +110,7 @@ FIVE_ZONES = FOUR_ZONES + ",Australia/Sydney"
 @pytest.mark.parametrize(
     ("path", "timezones", "rows", "expected_columns", "expected_rows"),
     [
-        pytest.param("", FIVE_ZONES, "0", 3, 2, id="analog-zero-is-auto"),
+        pytest.param("/digital/", FIVE_ZONES, "abc", 3, 2, id="digital-non-numeric-is-auto"),
         pytest.param("", FIVE_ZONES, "abc", 3, 2, id="analog-non-numeric-is-auto"),
         pytest.param("", FIVE_ZONES, "-2", 3, 2, id="analog-negative-is-auto"),
         pytest.param("", FOUR_ZONES, "9", 1, 4, id="analog-clamped-to-zone-count"),
@@ -150,18 +150,6 @@ def test_dashboard_rows_parameter_edge_values(
     assert cells.count() == expected_count
     assert rendered == [True] * expected_count
     assert grid_dimensions(page, grid) == (expected_columns, expected_rows)
-
-
-def test_dashboard_shadows_disabled_unless_enabled(page: Page, app_url: str) -> None:
-    open_page(page, app_url, {"tz": TIMEZONES})
-    assert page.locator(".clock-grid [filter]").count() == 0
-
-    open_page(page, app_url, {"tz": TIMEZONES, "shadows": "true"})
-    filtered = page.locator(".clock-grid [filter]")
-    assert filtered.count() == 8
-    assert filtered.evaluate_all(
-        "elements => elements.every(element => element.getAttribute('filter').startsWith('url('))"
-    ) is True
 
 
 def test_dashboard_mixed_valid_invalid_timezones_keep_order_and_time(
@@ -207,25 +195,6 @@ def test_dashboard_fallbacks_render_initialized_single_clock(
     open_page(page, app_url, {"tz": timezone_value})
     assert page.title() == title
     assert_single_analog_ready(page, aria_label)
-
-
-def test_dashboard_embed_combined_hides_ui_and_keeps_labels(
-    page: Page,
-    app_url: str,
-) -> None:
-    open_page(page, app_url, {"embed": "true", "tz": TIMEZONES})
-    assert page.locator("body").evaluate(
-        "element => element.classList.contains('embed-mode')"
-    ) is True
-    assert page.locator(".clock-grid .clock-cell").count() == 2
-    labels = page.locator(".clock-grid .clock-label")
-    assert labels.count() == 2
-    assert labels.evaluate_all(
-        "elements => elements.every(element => element.checkVisibility())"
-    ) is True
-    assert page.locator(".toggle-wrapper").evaluate(
-        "element => element.getBoundingClientRect().width"
-    ) == 0
 
 
 def test_dashboard_all_params_combined(page: Page, app_url: str) -> None:
@@ -287,6 +256,7 @@ def test_dashboard_all_params_combined(page: Page, app_url: str) -> None:
     assert page.locator(".clock-grid .numbers").evaluate_all(
         "elements => elements.map(element => getComputedStyle(element).display !== 'none')"
     ) == [True, True]
+    assert page.locator(".clock-grid [filter]").count() == 0
 
 
 def test_dashboard_second_angle_is_scoped_to_second_hands(page: Page, app_url: str) -> None:

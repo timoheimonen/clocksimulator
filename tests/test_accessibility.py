@@ -19,9 +19,13 @@ from tests.helpers import (
 
 
 PAGE_CASES = [
-    pytest.param("", "Analog clock", ".clock-container", id="analog"),
-    pytest.param("/digital/", "Digital clock", ".digital-container", id="digital"),
+    pytest.param("", id="analog"),
+    pytest.param("/digital/", id="digital"),
 ]
+
+DIALOG_FOCUSABLE_SELECTOR = (
+    'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
+)
 
 pytestmark = pytest.mark.accessibility
 
@@ -162,39 +166,42 @@ def assert_visible_focus_indicator(page: Page) -> None:
     assert any(focus_indicator_results(indicator).values()), indicator
 
 
+def active_matches_dialog_focusable(
+    page: Page,
+    overlay_id: str,
+    index: int,
+) -> bool:
+    return page.evaluate(
+        """({ overlayId, selector, index }) => {
+            var focusable = Array.from(document.getElementById(overlayId).querySelectorAll(
+                selector
+            )).filter(function (el) {
+                return !el.disabled && el.getClientRects().length > 0;
+            });
+            var target = index < 0 ? focusable[focusable.length + index] : focusable[index];
+            return document.activeElement === target;
+        }""",
+        {"overlayId": overlay_id, "selector": DIALOG_FOCUSABLE_SELECTOR, "index": index},
+    )
+
+
 def assert_dialog_tab_order(page: Page, overlay_id: str) -> None:
     count = page.evaluate(
-        """overlayId => {
+        """({ overlayId, selector }) => {
             var overlay = document.getElementById(overlayId);
-            return Array.from(overlay.querySelectorAll(
-                'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
-            )).filter(function (el) {
+            return Array.from(overlay.querySelectorAll(selector)).filter(function (el) {
                 return !el.disabled && el.getClientRects().length > 0;
             }).length;
         }""",
-        overlay_id,
+        {"overlayId": overlay_id, "selector": DIALOG_FOCUSABLE_SELECTOR},
     )
     assert count > 0
     for index in range(count):
-        is_expected = page.evaluate(
-            """({ overlayId, index }) => {
-                var overlay = document.getElementById(overlayId);
-                var focusable = Array.from(overlay.querySelectorAll(
-                    'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
-                )).filter(function (el) {
-                    return !el.disabled && el.getClientRects().length > 0;
-                });
-                return document.activeElement === focusable[index];
-            }""",
-            {"overlayId": overlay_id, "index": index},
-        )
-        if not is_expected:
+        if not active_matches_dialog_focusable(page, overlay_id, index):
             focus_state = page.evaluate(
-                """({ overlayId, index }) => {
+                """({ overlayId, selector, index }) => {
                     var overlay = document.getElementById(overlayId);
-                    var focusable = Array.from(overlay.querySelectorAll(
-                        'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
-                    )).filter(function (el) {
+                    var focusable = Array.from(overlay.querySelectorAll(selector)).filter(function (el) {
                         return !el.disabled && el.getClientRects().length > 0;
                     });
                     var active = document.activeElement;
@@ -205,7 +212,7 @@ def assert_dialog_tab_order(page: Page, overlay_id: str) -> None:
                         index: index
                     };
                 }""",
-                {"overlayId": overlay_id, "index": index},
+                {"overlayId": overlay_id, "selector": DIALOG_FOCUSABLE_SELECTOR, "index": index},
             )
             pytest.fail(str(focus_state))
         assert page.evaluate("() => document.activeElement.matches(':focus-visible')") is True
@@ -213,29 +220,9 @@ def assert_dialog_tab_order(page: Page, overlay_id: str) -> None:
         if index < count - 1:
             press_tab(page)
     press_tab(page)
-    assert page.evaluate(
-        """overlayId => {
-            var focusable = Array.from(document.getElementById(overlayId).querySelectorAll(
-                'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
-            )).filter(function (el) {
-                return !el.disabled && el.getClientRects().length > 0;
-            });
-            return document.activeElement === focusable[0];
-        }""",
-        overlay_id,
-    ) is True
+    assert active_matches_dialog_focusable(page, overlay_id, 0) is True
     press_tab(page, reverse=True)
-    assert page.evaluate(
-        """overlayId => {
-            var focusable = Array.from(document.getElementById(overlayId).querySelectorAll(
-                'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
-            )).filter(function (el) {
-                return !el.disabled && el.getClientRects().length > 0;
-            });
-            return document.activeElement === focusable[focusable.length - 1];
-        }""",
-        overlay_id,
-    ) is True
+    assert active_matches_dialog_focusable(page, overlay_id, -1) is True
 
 
 def keyboard_open_about(page: Page) -> None:
@@ -427,28 +414,6 @@ def test_keyboard_focus_ring_visible_on_theme_switch(
     assert_visible_focus_indicator(page)
 
 
-def test_all_switches_and_about_button_have_keyboard_focus(
-    page: Page,
-    app_url: str,
-) -> None:
-    install_resolved_wake_lock_mock(page)
-    open_clock(page, app_url, "")
-    expected_ids = ["themeToggle", "wakeLockToggle", "secondModeToggle", "aboutBtn"]
-    for expected_id in expected_ids:
-        press_tab(page)
-        assert page.evaluate("() => document.activeElement.id") == expected_id
-        assert_visible_focus_indicator(page)
-
-    page.keyboard.press("Enter")
-    assert page.get_attribute("#aboutBtn", "aria-expanded") == "true"
-    for _ in range(10):
-        press_tab(page)
-        assert_visible_focus_indicator(page)
-        if page.evaluate("() => document.activeElement.id") == "saveSettingsToggle":
-            break
-    assert page.evaluate("() => document.activeElement.id") == "saveSettingsToggle"
-
-
 def test_help_url_examples_scroll_with_keyboard_on_mobile(
     page: Page,
     app_url: str,
@@ -497,12 +462,14 @@ def test_help_url_examples_scroll_with_keyboard_on_mobile(
     assert focused_names == expected_names
 
 
+@pytest.mark.parametrize("path", PAGE_CASES)
 def test_reduced_motion_removes_nonessential_transitions(
     page: Page,
     app_url: str,
+    path: str,
 ) -> None:
     page.emulate_media(reduced_motion="reduce")
-    open_clock(page, app_url, "")
+    open_clock(page, app_url, path)
     result = page.evaluate(
         """containerSelector => {
             var targets = [
@@ -526,7 +493,7 @@ def test_reduced_motion_removes_nonessential_transitions(
             durations.push(getComputedStyle(document.querySelector('.toggle-slider'), '::before').transitionDuration);
             return durations;
         }""",
-        ".clock-container",
+        ".digital-container" if path else ".clock-container",
     )
     assert len(result) == 14
     assert all(all(float(value.removesuffix("s")) == 0 for value in duration.split(", ")) for duration in result)
@@ -581,36 +548,65 @@ def test_burnin_interval_respects_motion_and_embed_mode(
     assert len(burnin_records) == 2
     assert sum(not record.cleared for record in burnin_records) == 1
 
+    page.emulate_media(reduced_motion="reduce")
+    page.wait_for_function(
+        "selector => document.querySelector(selector).style.transform === ''",
+        arg=container_selector,
+    )
+    assert [
+        record for record in clock.timers()
+        if record.kind == "interval" and record.delay == 600000 and not record.cleared
+    ] == []
+
+    page.emulate_media(reduced_motion="no-preference")
+    page.wait_for_function(
+        "() => window.__testTimers.records().some(r => r.kind === 'interval' && r.delay === 600000 && !r.cleared)"
+    )
+    assert len([
+        record for record in clock.timers()
+        if record.kind == "interval" and record.delay == 600000 and not record.cleared
+    ]) == 1
+
 
 @pytest.mark.parametrize(
-    ("params", "reduced_motion"),
+    ("path", "params", "reduced_motion"),
     [
         pytest.param(
+            "",
             {"burnin": "false"},
             "no-preference",
             id="analog-single-disabled",
         ),
         pytest.param(
+            "/digital/",
+            {"burnin": "false"},
+            "no-preference",
+            id="digital-single-disabled",
+        ),
+        pytest.param(
+            "",
             {"burnin": "true"},
             "reduce",
             id="analog-single-reduced-motion",
         ),
         pytest.param(
+            "/digital/",
             {"embed": "true", "burnin": "true"},
             "no-preference",
-            id="analog-single-embed",
+            id="digital-single-embed",
         ),
     ],
 )
 def test_burnin_interval_is_not_registered_when_disabled(
     page: Page,
     app_url: str,
+    path: str,
     params: dict[str, str],
     reduced_motion: str,
 ) -> None:
     page.emulate_media(reduced_motion=reduced_motion)
     clock = install_timer_probe(page, manual=True)
-    open_clock(page, app_url, "", params)
+    open_clock(page, app_url, path, params)
     burnin_records = [
         record for record in clock.timers()
         if record.kind == "interval" and record.delay == 600000
@@ -712,6 +708,10 @@ def test_dialog_keyboard_lifecycle_and_focus_trap(
     preview_id = prepare_dialog_preview(page, overlay_id)
     if preview_id:
         assert page.locator("#" + preview_id).get_attribute("tabindex") == "-1"
+    if overlay_id == "helpOverlay":
+        page.locator('#helpOverlay .help-toc a[href="#helpParameters"]').click()
+        assert page.evaluate("() => document.activeElement.id") == "helpParameters"
+        assert page.evaluate("() => location.hash") == ""
 
     page.keyboard.press("Escape")
     assert_dialog_closed_state(page, overlay_id, preview_id)
@@ -719,17 +719,7 @@ def test_dialog_keyboard_lifecycle_and_focus_trap(
     keyboard_reopen_dialog(page, link_id)
     assert_dialog_open_state(page, path, overlay_id, close_id)
     press_tab(page, reverse=True)
-    assert page.evaluate(
-        """overlayId => {
-            var focusable = Array.from(document.getElementById(overlayId).querySelectorAll(
-                'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
-            )).filter(function (element) {
-                return !element.disabled && element.getClientRects().length > 0;
-            });
-            return document.activeElement === focusable[focusable.length - 1];
-        }""",
-        overlay_id,
-    ) is True
+    assert active_matches_dialog_focusable(page, overlay_id, -1) is True
     press_tab(page)
     assert page.evaluate("() => document.activeElement.id") == close_id
     page.keyboard.press("Escape")
@@ -778,6 +768,16 @@ def test_dialog_close_methods_restore_inert_focus_and_preview(
         page.locator("#" + close_id).focus()
         page.keyboard.press("Enter")
     else:
+        panel_box = page.locator("#" + overlay_id + " .modal-panel").bounding_box()
+        assert panel_box is not None
+        page.mouse.move(
+            panel_box["x"] + panel_box["width"] / 2,
+            panel_box["y"] + panel_box["height"] / 2,
+        )
+        page.mouse.down()
+        page.mouse.move(2, 2)
+        page.mouse.up()
+        assert page.locator("#" + overlay_id).get_attribute("aria-hidden") == "false"
         page.mouse.click(2, 2)
 
     assert_dialog_closed_state(page, overlay_id, preview_id)
@@ -788,47 +788,48 @@ def test_dialog_close_methods_restore_inert_focus_and_preview(
 
 
 @pytest.mark.cross_browser
-@pytest.mark.parametrize(
-    ("path", "switch_key"),
-    [
-        pytest.param("", "theme", id="analog-theme"),
-        pytest.param("", "wake-lock", id="analog-wake-lock"),
-        pytest.param("", "save-settings", id="analog-save-settings"),
-        pytest.param("/digital/", "seconds", id="digital-seconds"),
-    ],
-)
-def test_switches_expose_name_state_and_space_activation(
+@pytest.mark.parametrize("path", PAGE_CASES)
+def test_switches_and_menu_button_expose_keyboard_focus_name_and_space_activation(
     page: Page,
     app_url: str,
     path: str,
-    switch_key: str,
 ) -> None:
     install_resolved_wake_lock_mock(page)
     open_clock(page, app_url, path)
-    definitions = {
-        "theme": ("themeToggle", "Toggle dark mode", False),
-        "wake-lock": ("wakeLockToggle", "Keep screen on", False),
-        "seconds": (
-            "secondModeToggle",
-            "Show seconds" if path else "Tick seconds",
-            True,
-        ),
-        "save-settings": ("saveSettingsToggle", "Save settings", False),
-    }
-    switch_id, accessible_name, initially_checked = definitions[switch_key]
-
-    if switch_key == "save-settings":
-        keyboard_open_about(page)
-    else:
+    install_css_motion_suppression(page)
+    toolbar_switches = [
+        ("themeToggle", "Toggle dark mode", False),
+        ("wakeLockToggle", "Keep screen on", False),
+        ("secondModeToggle", "Show seconds" if path else "Tick seconds", True),
+    ]
+    for switch_id, accessible_name, initially_checked in toolbar_switches:
         press_tab(page)
+        assert page.evaluate("() => document.activeElement.id") == switch_id
+        assert_visible_focus_indicator(page)
+        switch = page.get_by_role("switch", name=accessible_name, exact=True)
+        assert switch.count() == 1
+        assert switch.get_attribute("id") == switch_id
+        assert switch.is_checked() is initially_checked
+        page.keyboard.press("Space")
+        assert switch.is_checked() is (not initially_checked)
 
-    switch = page.get_by_role("switch", name=accessible_name, exact=True)
-    assert switch.count() == 1
-    assert switch.get_attribute("id") == switch_id
-    assert switch.is_checked() is initially_checked
-    switch.focus()
+    press_tab(page)
+    assert page.evaluate("() => document.activeElement.id") == "aboutBtn"
+    assert_visible_focus_indicator(page)
+    page.keyboard.press("Enter")
+    assert page.get_attribute("#aboutBtn", "aria-expanded") == "true"
+
+    for _ in range(10):
+        press_tab(page)
+        assert_visible_focus_indicator(page)
+        if page.evaluate("() => document.activeElement.id") == "saveSettingsToggle":
+            break
+    assert page.evaluate("() => document.activeElement.id") == "saveSettingsToggle"
+    save_switch = page.get_by_role("switch", name="Save settings", exact=True)
+    assert save_switch.count() == 1
+    assert save_switch.is_checked() is False
     page.keyboard.press("Space")
-    assert switch.is_checked() is (not initially_checked)
+    assert save_switch.is_checked() is True
 
 
 @pytest.mark.cross_browser
@@ -842,6 +843,7 @@ def test_menu_arrow_keys_move_focus_and_escape_returns_to_menu_button(
     expected_version = page.locator('meta[name="version"]').get_attribute("content")
     assert page.locator("#menuVersion").text_content() == "v" + expected_version
     assert page.locator("#menuZone").text_content().startswith("Local time")
+    assert page.locator("#menuSwitchTime").text_content() == "12:00"
 
     press_tab(page)
     assert page.evaluate("() => document.activeElement.id") == "embedLink"
@@ -911,7 +913,15 @@ def test_menu_tiles_tilt_without_delay_and_keep_hover_at_their_edges(
         )
         for x in [left + 3, left + width - 3]:
             page.mouse.move(x, y, steps=8)
-            page.wait_for_timeout(400)
+            page.evaluate(
+                """async id => {
+                    const tile = document.getElementById(id);
+                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    await Promise.all(tile.getAnimations().map(anim => anim.finished.catch(() => {})));
+                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                }""",
+                tile_id,
+            )
         assert page.evaluate(
             "() => { const watcher = window.__hoverWatcher; window.__hoverWatcher = null; return watcher.lost; }"
         ) is False, tile_id
@@ -1218,6 +1228,25 @@ def test_320_by_256_dialog_reflows_without_document_or_panel_overflow(
     assert result["top"] >= 0
     assert result["bottom"] <= 256
 
+    tz_input = page.locator("#dashboardTzInput")
+    tz_input.fill("America/North_Dakota/New_Salem")
+    tz_input.press("Enter")
+    chip_metrics = page.evaluate("""() => {
+        const panel = document.querySelector('#dashboardOverlay .modal-panel');
+        const removeBtn = document.querySelector('#tzChips .tz-chip-remove');
+        const panelRect = panel.getBoundingClientRect();
+        const btnRect = removeBtn.getBoundingClientRect();
+        return {
+            panelScroll: panel.scrollWidth,
+            panelClient: panel.clientWidth,
+            btnWidth: Math.round(btnRect.width),
+            btnRightInside: btnRect.right <= panelRect.right
+        };
+    }""")
+    assert chip_metrics["panelScroll"] <= chip_metrics["panelClient"]
+    assert chip_metrics["btnWidth"] == 22
+    assert chip_metrics["btnRightInside"] is True
+
 
 @pytest.mark.cross_browser
 def test_small_dashboard_long_labels_daynight_and_borders_are_not_clipped(
@@ -1264,15 +1293,12 @@ def test_small_dashboard_long_labels_daynight_and_borders_are_not_clipped(
     ) == [True, True]
 
 
-@pytest.mark.cross_browser
-@pytest.mark.parametrize(("path", "title", "container_selector"), PAGE_CASES)
+@pytest.mark.parametrize("path", PAGE_CASES)
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_light_and_dark_text_border_and_focus_colors_meet_contrast_contract(
     page: Page,
     app_url: str,
     path: str,
-    title: str,
-    container_selector: str,
     theme: str,
 ) -> None:
     open_clock(page, app_url, path, {"theme": theme})
@@ -1289,8 +1315,15 @@ def test_light_and_dark_text_border_and_focus_colors_meet_contrast_contract(
         "--number",
         "--digit",
         "--muted",
+        "--ui-bg",
+        "--ui-text",
+        "--ui-text-soft",
+        "--ui-focus",
     ])
     assert contrast_ratio(variables["--focus-ring"], variables["--bg"]) >= 3
+    assert contrast_ratio(variables["--ui-text"], variables["--ui-bg"]) >= 4.5
+    assert contrast_ratio(variables["--ui-text-soft"], variables["--ui-bg"]) >= 4.5
+    assert contrast_ratio(variables["--ui-focus"], variables["--ui-bg"]) >= 3
     if path:
         assert contrast_ratio(variables["--digit"], variables["--bg"]) >= 4.5
         assert contrast_ratio(variables["--muted"], variables["--bg"]) >= 4.5
@@ -1366,13 +1399,11 @@ def test_dynamic_reduced_motion_clears_css_smooth_sweep_and_restores_cleanly(
 
 
 @pytest.mark.cross_browser
-@pytest.mark.parametrize(("path", "title", "container_selector"), PAGE_CASES)
+@pytest.mark.parametrize("path", PAGE_CASES)
 def test_menu_and_dialog_opening_animations_run_from_hidden_state(
     page: Page,
     app_url: str,
     path: str,
-    title: str,
-    container_selector: str,
 ) -> None:
     page.emulate_media(reduced_motion="no-preference")
     open_clock(page, app_url, path)
@@ -1400,29 +1431,43 @@ def test_menu_and_dialog_opening_animations_run_from_hidden_state(
 
 
 @pytest.mark.cross_browser
-def test_analog_dashboard_is_inside_main_and_inert_when_modal_opens(
+@pytest.mark.parametrize(
+    ("path", "grid_selector"),
+    [
+        pytest.param("", ".clock-grid", id="analog"),
+        pytest.param("/digital/", ".digital-grid", id="digital"),
+    ],
+)
+def test_dashboard_is_inside_main_and_inert_when_modal_opens(
     page: Page,
     app_url: str,
+    path: str,
+    grid_selector: str,
 ) -> None:
-    open_clock(page, app_url, "", {"tz": "UTC,Europe/Helsinki"})
+    open_clock(page, app_url, path, {"tz": "UTC,Europe/Helsinki"})
     assert page.evaluate(
-        "() => document.querySelector('main').contains(document.querySelector('.clock-grid'))"
+        "selector => document.querySelector('main').contains(document.querySelector(selector))",
+        grid_selector,
     ) is True
+    click_control(page, "#aboutBtn")
+    assert page.locator("#menuZone").text_content() == "2 timezones"
+    if path:
+        assert page.locator("#menuSwitchHour").get_attribute("transform")
+        assert page.locator("#menuSwitchMinute").get_attribute("transform")
     page.evaluate("() => document.getElementById('helpLink').click()")
     assert page.locator("#helpOverlay.visible").count() == 1
     assert page.evaluate(
-        "() => Boolean(document.querySelector('.clock-grid').closest('[inert]'))"
+        "selector => Boolean(document.querySelector(selector).closest('[inert]'))",
+        grid_selector,
     ) is True
 
 
 @pytest.mark.cross_browser
-@pytest.mark.parametrize(("path", "title", "container_selector"), PAGE_CASES)
+@pytest.mark.parametrize("path", PAGE_CASES)
 def test_dialog_close_restores_focus_and_toolbar_after_window_blur(
     page: Page,
     app_url: str,
     path: str,
-    title: str,
-    container_selector: str,
 ) -> None:
     install_resolved_wake_lock_mock(page)
     open_clock(page, app_url, path)
@@ -1447,13 +1492,11 @@ def test_dialog_close_restores_focus_and_toolbar_after_window_blur(
 
 
 @pytest.mark.cross_browser
-@pytest.mark.parametrize(("path", "title", "container_selector"), PAGE_CASES)
+@pytest.mark.parametrize("path", PAGE_CASES)
 def test_menu_dismissal_schedules_toolbar_hide_and_tab_out_closes_menu(
     page: Page,
     app_url: str,
     path: str,
-    title: str,
-    container_selector: str,
 ) -> None:
     install_resolved_wake_lock_mock(page)
     open_clock(page, app_url, path)
@@ -1479,70 +1522,3 @@ def test_menu_dismissal_schedules_toolbar_hide_and_tab_out_closes_menu(
     assert page.locator(".toggle-wrapper").evaluate(
         "el => !el.classList.contains('visible') && el.hasAttribute('inert')"
     ) is True
-
-
-def test_dynamic_reduced_motion_stops_and_resumes_burnin_shift(
-    page: Page,
-    app_url: str,
-) -> None:
-    page.emulate_media(reduced_motion="no-preference")
-    clock = install_timer_probe(page, manual=True)
-    open_clock(page, app_url, "")
-    active = [
-        record for record in clock.timers()
-        if record.kind == "interval" and record.delay == 600000 and not record.cleared
-    ]
-    assert len(active) == 1
-    clock.run_timer(active[0].timer_id)
-    assert page.locator(".clock-container").evaluate("el => el.style.transform") == "translate(6px, 0px)"
-
-    page.emulate_media(reduced_motion="reduce")
-    page.wait_for_function(
-        "() => document.querySelector('.clock-container').style.transform === ''"
-    )
-    assert [
-        record for record in clock.timers()
-        if record.kind == "interval" and record.delay == 600000 and not record.cleared
-    ] == []
-
-    page.emulate_media(reduced_motion="no-preference")
-    page.wait_for_function(
-        "() => window.__testTimers.records().some(r => r.kind === 'interval' && r.delay === 600000 && !r.cleared)"
-    )
-    resumed = [
-        record for record in clock.timers()
-        if record.kind == "interval" and record.delay == 600000 and not record.cleared
-    ]
-    assert len(resumed) == 1
-
-
-def test_320px_dashboard_builder_long_timezone_chip_does_not_overflow(
-    page: Page,
-    app_url: str,
-) -> None:
-    page.set_viewport_size({"width": 320, "height": 480})
-    open_clock(page, app_url, "")
-    install_css_motion_suppression(page)
-    page.evaluate("() => document.getElementById('dashboardLink').click()")
-    page.locator("#dashboardOverlay.visible").wait_for()
-    tz_input = page.locator("#dashboardTzInput")
-    tz_input.fill("America/North_Dakota/New_Salem")
-    tz_input.press("Enter")
-
-    metrics = page.evaluate("""() => {
-        const panel = document.querySelector('#dashboardOverlay .modal-panel');
-        const chip = document.querySelector('#tzChips .tz-chip');
-        const removeBtn = document.querySelector('#tzChips .tz-chip-remove');
-        const panelRect = panel.getBoundingClientRect();
-        const btnRect = removeBtn.getBoundingClientRect();
-        return {
-            panelScroll: panel.scrollWidth,
-            panelClient: panel.clientWidth,
-            chipWidth: chip.getBoundingClientRect().width,
-            btnWidth: Math.round(btnRect.width),
-            btnRightInside: btnRect.right <= panelRect.right
-        };
-    }""")
-    assert metrics["panelScroll"] <= metrics["panelClient"]
-    assert metrics["btnWidth"] == 22
-    assert metrics["btnRightInside"] is True

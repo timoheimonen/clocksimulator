@@ -70,26 +70,27 @@ def wrangler_process() -> Iterator[str]:
             "Wrangler is required for deployment tests; install pinned wrangler@"
             + WRANGLER_VERSION
         )
-    version = subprocess.run(
-        [executable, "--version"],
-        cwd=REPOSITORY_ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=10,
-    ).stdout.strip()
-    assert version == WRANGLER_VERSION
-
     with tempfile.TemporaryDirectory(prefix="clocksimulator-wrangler-") as temp_directory:
         runtime_root = Path(temp_directory)
+        environment = os.environ.copy()
+        environment["WRANGLER_SEND_METRICS"] = "false"
+        environment["WRANGLER_LOG_PATH"] = str(runtime_root / "wrangler.log")
+        version = subprocess.run(
+            [executable, "--version"],
+            cwd=REPOSITORY_ROOT,
+            env=environment,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        ).stdout.strip()
+        assert version == WRANGLER_VERSION
+
         shutil.copy2(REPOSITORY_ROOT / "wrangler.jsonc", runtime_root / "wrangler.jsonc")
         shutil.copytree(REPOSITORY_ROOT / "public", runtime_root / "public")
         port = free_port()
         inspector_port = free_port()
         base_url = f"http://127.0.0.1:{port}"
-        environment = os.environ.copy()
-        environment["WRANGLER_SEND_METRICS"] = "false"
-        environment["WRANGLER_LOG_PATH"] = str(runtime_root / "wrangler.log")
         process = subprocess.Popen(
             [
                 executable,
@@ -189,14 +190,22 @@ def test_deployment_headers_allow_embedding_and_cors(deployment_url: str) -> Non
 
 
 def test_static_asset_status_and_mime(deployment_url: str) -> None:
-    assets = {
-        "/sw.js": "application/javascript",
-        "/manifest.json": "application/json",
+    assets: dict[str, tuple[tuple[str, ...], str | None]] = {
+        "/sw.js": (("application/javascript",), "no-cache"),
+        "/manifest.json": (("application/json",), "public, max-age=3600"),
+        "/android-chrome-192x192.png": (("image/png",), "public, max-age=604800"),
+        "/android-chrome-512x512.png": (("image/png",), "public, max-age=604800"),
+        "/apple-touch-icon.png": (("image/png",), "public, max-age=604800"),
+        "/og-image.png": (("image/png",), "public, max-age=604800"),
+        "/robots.txt": (("text/plain",), None),
+        "/sitemap.xml": (("application/xml", "text/xml"), None),
     }
-    for path, mime_prefix in assets.items():
+    for path, (mime_prefixes, cache_control) in assets.items():
         response = fetch(deployment_url + path)
         assert response.status == 200, path
-        assert response.headers["content-type"].startswith(mime_prefix), path
+        assert response.headers["content-type"].startswith(mime_prefixes), path
+        if cache_control is not None:
+            assert response.headers.get("cache-control") == cache_control, path
         assert response.body, path
 
 

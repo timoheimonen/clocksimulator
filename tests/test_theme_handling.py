@@ -215,8 +215,6 @@ def open_with_theme_probe(
     params = case.get("params")
     assert params is None or isinstance(params, dict)
     target = build_clock_url(app_url, path, params)
-    if case.get("bare_query"):
-        target += "?"
 
     page.route("**/*", route_handler)
     try:
@@ -277,7 +275,7 @@ def test_theme_priority_and_fouc_matrix(
     ("path", "color", "dashboard"),
     [
         pytest.param("", None, False, id="analog-legacy-default"),
-        pytest.param("", "abcdef12", False, id="analog-invalid-hex-eight-digits"),
+        pytest.param("/digital/", "abcdef12", False, id="digital-invalid-hex-eight-digits"),
         pytest.param("", "#abc", False, id="analog-invalid-hex-leading-hash"),
         pytest.param("", "0aF", False, id="analog-hex-short-single"),
         pytest.param("", "FF8800", True, id="analog-hex-long-dashboard"),
@@ -417,6 +415,9 @@ def test_theme_switch_updates_class_and_checked_state(
     assert theme_name(page) == "dark"
     assert switch.is_checked() is True
     assert page.locator("html").get_attribute("data-clock-color") is None
+    assert page.locator("html").evaluate(
+        "element => element.style.getPropertyValue('--custom-clock-color')"
+    ) == ""
 
 
 @pytest.mark.cross_browser
@@ -454,6 +455,14 @@ def test_dynamic_system_color_scheme_updates_unpinned_theme_only(
     assert theme_name(page) == "dark"
     assert switch.is_checked() is True
 
+    navigate_clock_page(page, build_clock_url(app_url, path))
+    page.evaluate("() => document.getElementById('saveSettingsToggle').click()")
+    page.emulate_media(color_scheme="dark")
+    assert page.evaluate("() => window.matchMedia('(prefers-color-scheme: dark)').matches") is True
+    assert theme_name(page) == "light"
+    assert switch.is_checked() is False
+
+    page.emulate_media(color_scheme="light")
     navigate_clock_page(page, build_clock_url(app_url, path, {"theme": "light"}))
     page.emulate_media(color_scheme="dark")
     assert page.evaluate("() => window.matchMedia('(prefers-color-scheme: dark)').matches") is True

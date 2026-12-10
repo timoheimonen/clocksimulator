@@ -34,10 +34,6 @@ BUILDER_CASES = [
         200,
         120,
         120,
-        50,
-        1000,
-        50,
-        1000,
         "light",
         id="analog-light",
     ),
@@ -49,24 +45,10 @@ BUILDER_CASES = [
         160,
         240,
         110,
-        120,
-        1600,
-        80,
-        1000,
         "dark",
         id="digital-dark",
     ),
 ]
-
-
-ANALOG_DASHBOARD_CASE = pytest.param(
-    "/", "https://clocksimulator.com/", id="analog"
-)
-DIGITAL_DASHBOARD_CASE = pytest.param(
-    "/digital/",
-    "https://clocksimulator.com/digital/",
-    id="digital",
-)
 
 
 REAL_IFRAME_CASES = [
@@ -285,6 +267,8 @@ time { color: rgb(0, 255, 0) !important; }
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    server.block_on_close = False
     thread = threading.Thread(
         target=server.serve_forever,
         name="clocksimulator-iframe-harness",
@@ -312,10 +296,6 @@ time { color: rgb(0, 255, 0) !important; }
         "default_height",
         "preview_width",
         "preview_height",
-        "min_width",
-        "max_width",
-        "min_height",
-        "max_height",
         "page_theme",
     ),
     BUILDER_CASES,
@@ -330,10 +310,6 @@ def test_embed_builder_default_is_one_exact_parseable_iframe_and_loaded_preview(
     default_height: int,
     preview_width: int,
     preview_height: int,
-    min_width: int,
-    max_width: int,
-    min_height: int,
-    max_height: int,
     page_theme: str,
 ) -> None:
     page.emulate_media(color_scheme=page_theme)
@@ -354,6 +330,9 @@ def test_embed_builder_default_is_one_exact_parseable_iframe_and_loaded_preview(
         "allowtransparency": None,
         "elementChildren": 1,
     }
+    assert page.locator("#embedPreviewMeta").text_content() == (
+        f"{default_width} \u00d7 {default_height} px"
+    )
     preview = page.locator("#embedPreview")
     assert preview.get_attribute("width") == str(preview_width)
     assert preview.get_attribute("height") == str(preview_height)
@@ -372,20 +351,16 @@ def test_embed_builder_default_is_one_exact_parseable_iframe_and_loaded_preview(
     ) is True
 
 
-@pytest.mark.parametrize("path", [pytest.param("/digital/", id="digital")])
 def test_embed_clock_color_updates_preview_and_code_and_survives_theme_switches(
     page: Page,
     app_url: str,
-    path: str,
 ) -> None:
-    open_builder(page, app_url, path, "embed")
+    open_builder(page, app_url, "/digital/", "embed")
     color_field = page.locator("#embedClockColorField")
     color_select = page.get_by_label("Clock color", exact=True)
-    default_color = "dark" if path == "/" else "light"
-    other_color = "light" if default_color == "dark" else "dark"
-    production_base = "https://clocksimulator.com" + path
+    production_base = "https://clocksimulator.com/digital/"
     assert color_field.is_visible() is False
-    assert color_select.input_value() == default_color
+    assert color_select.input_value() == "light"
     assert "color" not in query_values(str(parsed_generated_iframe(page)["src"]))
 
     def assert_transparent_preview(color: str) -> None:
@@ -394,14 +369,10 @@ def test_embed_clock_color_updates_preview_and_code_and_survives_theme_switches(
         assert generated["src"] == production_base + expected_query
         assert generated["allowtransparency"] == "true"
         assert page.locator("#embedPreview").get_attribute("src").endswith(expected_query)
-        frame = wait_for_preview(
-            page, "#embedPreview", "#clock" if path == "/" else "#digitalTime"
-        )
+        frame = wait_for_preview(page, "#embedPreview", "#digitalTime")
         frame.locator('html.transparent-mode[data-clock-color="' + color + '"]').wait_for()
-        foreground = frame.locator("#hourHand" if path == "/" else "#digitalTime")
-        assert foreground.evaluate(
-            "(element, property) => getComputedStyle(element)[property]",
-            "fill" if path == "/" else "color",
+        assert frame.locator("#digitalTime").evaluate(
+            "element => getComputedStyle(element).color"
         ) == ("rgb(34, 34, 34)" if color == "dark" else "rgb(250, 250, 250)")
         assert frame.locator("body").evaluate(
             "element => getComputedStyle(element).backgroundColor"
@@ -409,29 +380,33 @@ def test_embed_clock_color_updates_preview_and_code_and_survives_theme_switches(
 
     select_and_dispatch(page, "#embedTheme", "transparent")
     assert color_field.is_visible() is True
-    assert_transparent_preview(default_color)
-    select_and_dispatch(page, "#embedClockColor", other_color)
-    assert_transparent_preview(other_color)
+    assert_transparent_preview("light")
+    select_and_dispatch(page, "#embedClockColor", "dark")
+    assert_transparent_preview("dark")
 
     for theme in ("light", "dark"):
         select_and_dispatch(page, "#embedTheme", theme)
         assert color_field.is_visible() is False
-        assert color_select.input_value() == other_color
+        assert color_select.input_value() == "dark"
         generated = parsed_generated_iframe(page)
         assert generated["src"] == production_base + "?embed=true&theme=" + theme
         assert generated["allowtransparency"] is None
-        frame = wait_for_preview(
-            page, "#embedPreview", "#clock" if path == "/" else "#digitalTime"
-        )
+        frame = wait_for_preview(page, "#embedPreview", "#digitalTime")
         frame.locator("html:not(.transparent-mode):not([data-clock-color])").wait_for()
 
     select_and_dispatch(page, "#embedTheme", "transparent")
     assert color_field.is_visible() is True
-    assert color_select.input_value() == other_color
-    assert_transparent_preview(other_color)
+    assert color_select.input_value() == "dark"
+    assert_transparent_preview("dark")
 
 
-@pytest.mark.parametrize("path", [pytest.param("/", id="analog")])
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("/", id="analog"),
+        pytest.param("/digital/", id="digital"),
+    ],
+)
 def test_embed_custom_clock_color_reaches_code_and_preview(
     page: Page,
     app_url: str,
@@ -631,6 +606,9 @@ def test_embed_builder_timezone_validation_encoding_and_order(
     is_valid: bool,
 ) -> None:
     open_builder(page, app_url, path, "embed")
+    page.locator("#embedTz").fill("Europe/London")
+    page.clock.run_for(200)
+    assert "tz" not in query_values(str(parsed_generated_iframe(page)["src"]))
     page.locator("#embedTz").fill(timezone_input)
     page.clock.run_for(400)
     field_state = page.locator("#embedTz").evaluate(
@@ -740,22 +718,12 @@ def test_embed_builder_accepts_dimension_boundaries_exponents_and_caps_preview(
     assert page.locator("#embedPreview").get_attribute("width") == str(width_cap)
 
 
-@pytest.mark.parametrize(
-    ("path", "valid_width", "valid_height", "over_width", "over_height"),
-    [
-        pytest.param("/digital/", 444, 222, 1601, 1001, id="digital"),
-    ],
-)
 def test_embed_builder_rejects_invalid_dimensions_without_replacing_preview(
     page: Page,
     app_url: str,
-    path: str,
-    valid_width: int,
-    valid_height: int,
-    over_width: int,
-    over_height: int,
 ) -> None:
-    open_builder(page, app_url, path, "embed")
+    valid_width, valid_height, over_width, over_height = 444, 222, 1601, 1001
+    open_builder(page, app_url, "/digital/", "embed")
     page.locator("#embedWidth").fill(str(valid_width))
     page.locator("#embedHeight").fill(str(valid_height))
     page.clock.run_for(400)
@@ -803,28 +771,28 @@ def test_embed_builder_rejects_invalid_dimensions_without_replacing_preview(
             ), case
 
 
-@pytest.mark.parametrize("path", [pytest.param("/", id="analog")])
 @pytest.mark.parametrize(
-    ("clipboard_mode", "expected_feedback", "expected_write_count"),
+    ("clipboard_mode", "expected_feedback", "expected_state", "expected_write_count"),
     [
-        pytest.param("success", "Copied!", 1, id="success"),
-        pytest.param("reject", "Failed", 1, id="rejected-promise"),
-        pytest.param("missing", "Failed", 0, id="missing-api"),
+        pytest.param("success", "Copied!", "copied", 1, id="success"),
+        pytest.param("reject", "Failed", "failed", 1, id="rejected-promise"),
+        pytest.param("missing", "Failed", "failed", 0, id="missing-api"),
     ],
 )
 def test_embed_builder_clipboard_flow_and_timed_feedback(
     page: Page,
     app_url: str,
-    path: str,
     clipboard_mode: str,
     expected_feedback: str,
+    expected_state: str,
     expected_write_count: int,
 ) -> None:
     install_clipboard_mock(page, clipboard_mode)
     clock = install_timer_probe(page, manual=True)
-    open_builder(page, app_url, path, "embed")
+    open_builder(page, app_url, "/", "embed")
     generated_code = page.locator("#embedCode").input_value()
-    page.locator("#embedCopyBtn").click()
+    copy_btn = page.locator("#embedCopyBtn")
+    copy_btn.click()
     page.wait_for_function(
         "expected => document.getElementById('embedCopyBtn').textContent === expected",
         arg=expected_feedback,
@@ -834,38 +802,76 @@ def test_embed_builder_clipboard_flow_and_timed_feedback(
     assert len(writes) == expected_write_count
     if writes:
         assert writes == [generated_code]
-    assert page.locator("#embedCopyBtn").text_content() == expected_feedback
-    feedback_timers = [
-        timer
-        for timer in clock.timers()
-        if timer.kind == "timeout" and timer.delay == 1500 and not timer.cleared
-    ]
+    assert copy_btn.text_content() == expected_feedback
+    assert copy_btn.get_attribute("data-state") == expected_state
+
+    def active_feedback_timers():
+        return [
+            timer
+            for timer in clock.timers()
+            if timer.kind == "timeout" and timer.delay == 1500 and not timer.cleared
+        ]
+
+    feedback_timers = active_feedback_timers()
     assert len(feedback_timers) == 1
+
+    if clipboard_mode == "success":
+        first_timer_id = feedback_timers[0].timer_id
+        copy_btn.click()
+        page.wait_for_function("() => window.__clipboardWrites.length === 2")
+        feedback_timers = active_feedback_timers()
+        assert len(feedback_timers) == 1
+        assert feedback_timers[0].timer_id != first_timer_id
+
     clock.run_timer(feedback_timers[0].timer_id)
-    assert page.locator("#embedCopyBtn").text_content() == "Copy code"
+    assert copy_btn.text_content() == "Copy code"
+    assert copy_btn.get_attribute("data-state") is None
 
 
-@pytest.mark.parametrize(
-    ("path", "production_base"), [ANALOG_DASHBOARD_CASE]
-)
 def test_dashboard_builder_empty_one_zone_canonicalization_duplicates_and_removal(
     page: Page,
     app_url: str,
-    path: str,
-    production_base: str,
 ) -> None:
-    open_builder(page, app_url, path, "dashboard")
+    production_base = "https://clocksimulator.com/"
+    install_clipboard_mock(page, "success")
+    open_builder(page, app_url, "/", "dashboard")
+    page.evaluate(
+        """() => {
+            window.__openCalls = [];
+            window.open = function (url, target) {
+                window.__openCalls.push({ url: url, target: target });
+                return null;
+            };
+        }"""
+    )
     canonical_new_york = resolved_timezone(page, "US/Eastern")
     canonical_utc = resolved_timezone(page, "UTC")
     canonical_helsinki = resolved_timezone(page, "Europe/Helsinki")
     canonical_kathmandu = resolved_timezone(page, "Asia/Kathmandu")
+    preview_wrap = page.locator("#dashboardPreviewWrap")
     assert page.locator("#dashboardUrl").input_value() == ""
     assert page.locator("#dashboardPreview").get_attribute("src") == "about:blank"
+    assert preview_wrap.evaluate("el => el.classList.contains('is-empty')") is True
+    assert page.locator("#dashboardPreviewMeta").text_content() == ""
     assert page.locator("#tzChips").text_content() == "Add at least two timezones"
+
+    add_dashboard_timezone(page, "Mars/Olympus")
+    validation = page.locator("#dashboardTzInput").evaluate(
+        "element => ({ valid: element.checkValidity(), message: element.validationMessage })"
+    )
+    assert validation == {"valid": False, "message": "Invalid timezone"}
+    assert page.locator("#dashboardUrl").input_value() == ""
+    assert page.locator("#dashboardPreview").get_attribute("src") == "about:blank"
+    page.locator("#dashboardCopyBtn").click()
+    page.locator("#dashboardOpenBtn").click()
+    assert page.evaluate("() => window.__clipboardWrites") == []
+    assert page.evaluate("() => window.__openCalls") == []
 
     add_dashboard_timezone(page, "US/Eastern", "button")
     assert dashboard_chip_names(page) == [canonical_new_york]
     assert page.locator("#tzChips .tz-chips-empty").text_content() == "Add one more timezone"
+    assert page.locator("#dashboardPreviewMeta").text_content() == "1 timezone"
+    assert preview_wrap.evaluate("el => el.classList.contains('is-empty')") is True
     assert page.locator("#dashboardUrl").input_value() == ""
     assert page.locator("#dashboardPreview").get_attribute("src") == "about:blank"
 
@@ -882,6 +888,7 @@ def test_dashboard_builder_empty_one_zone_canonicalization_duplicates_and_remova
         canonical_helsinki,
         canonical_kathmandu,
     ]
+    assert preview_wrap.evaluate("el => el.classList.contains('is-empty')") is False
 
     page.locator("#tzChips .tz-chip-remove").nth(1).click()
     assert dashboard_chip_names(page) == [
@@ -889,6 +896,7 @@ def test_dashboard_builder_empty_one_zone_canonicalization_duplicates_and_remova
         canonical_helsinki,
         canonical_kathmandu,
     ]
+    assert page.locator("#dashboardPreviewMeta").text_content() == "3 timezones"
     assert page.locator("#tzChips .tz-chip-remove").evaluate_all(
         "elements => elements.map(element => element.dataset.idx)"
     ) == ["0", "1", "2"]
@@ -901,6 +909,8 @@ def test_dashboard_builder_empty_one_zone_canonicalization_duplicates_and_remova
     page.locator("#tzChips .tz-chip-remove").nth(2).click()
     page.locator("#tzChips .tz-chip-remove").nth(1).click()
     assert dashboard_chip_names(page) == [canonical_new_york]
+    assert preview_wrap.evaluate("el => el.classList.contains('is-empty')") is True
+    assert page.locator("#dashboardPreviewMeta").text_content() == "1 timezone"
     assert page.locator("#dashboardUrl").input_value() == ""
     assert page.locator("#dashboardPreview").get_attribute("src") == "about:blank"
 
@@ -945,6 +955,20 @@ def test_builder_theme_follows_page_theme_until_user_chooses(
         add_dashboard_timezone(page, "Asia/Tokyo")
     assert generated_theme() == [page_theme]
 
+    page.emulate_media(color_scheme=other_theme)
+    page.wait_for_function(
+        "([id, expected]) => document.getElementById(id).value === expected",
+        arg=[panel + "Theme", other_theme],
+    )
+    assert generated_theme() == [other_theme]
+
+    page.emulate_media(color_scheme=page_theme)
+    page.wait_for_function(
+        "([id, expected]) => document.getElementById(id).value === expected",
+        arg=[panel + "Theme", page_theme],
+    )
+    assert generated_theme() == [page_theme]
+
     close_builder_and_toggle_page_theme()
     open_builder_panel()
     assert theme_select.input_value() == other_theme
@@ -956,16 +980,12 @@ def test_builder_theme_follows_page_theme_until_user_chooses(
     assert theme_select.input_value() == page_theme
 
 
-@pytest.mark.parametrize(
-    ("path", "production_base"), [DIGITAL_DASHBOARD_CASE]
-)
 def test_dashboard_builder_quick_add_suggestions_add_canonical_timezones(
     page: Page,
     app_url: str,
-    path: str,
-    production_base: str,
 ) -> None:
-    open_builder(page, app_url, path, "dashboard")
+    production_base = "https://clocksimulator.com/digital/"
+    open_builder(page, app_url, "/digital/", "dashboard")
     canonical_utc = resolved_timezone(page, "UTC")
     canonical_tokyo = resolved_timezone(page, "Asia/Tokyo")
     suggestions = page.locator("#tzSuggestions .tz-suggestion")
@@ -996,38 +1016,13 @@ def test_dashboard_builder_quick_add_suggestions_add_canonical_timezones(
     )
     assert page.get_by_role("button", name="Add " + canonical_utc, exact=True).count() == 1
 
+    while suggestions.count() > 0:
+        suggestions.first.click()
+    assert page.locator("#tzSuggestionsRow").is_hidden() is True
+    assert page.evaluate("() => document.activeElement.id") == "dashboardTzInput"
 
-@pytest.mark.parametrize(
-    ("path", "production_base"), [DIGITAL_DASHBOARD_CASE]
-)
-def test_dashboard_builder_invalid_timezone_has_accessible_error_and_no_actions(
-    page: Page,
-    app_url: str,
-    path: str,
-    production_base: str,
-) -> None:
-    install_clipboard_mock(page, "success")
-    open_builder(page, app_url, path, "dashboard")
-    page.evaluate(
-        """() => {
-            window.__openCalls = [];
-            window.open = function (url, target) {
-                window.__openCalls.push({ url: url, target: target });
-                return null;
-            };
-        }"""
-    )
-    add_dashboard_timezone(page, "Mars/Olympus")
-    validation = page.locator("#dashboardTzInput").evaluate(
-        "element => ({ valid: element.checkValidity(), message: element.validationMessage })"
-    )
-    assert validation == {"valid": False, "message": "Invalid timezone"}
-    assert page.locator("#dashboardUrl").input_value() == ""
-    assert page.locator("#dashboardPreview").get_attribute("src") == "about:blank"
-    page.locator("#dashboardCopyBtn").click()
-    page.locator("#dashboardOpenBtn").click()
-    assert page.evaluate("() => window.__clipboardWrites") == []
-    assert page.evaluate("() => window.__openCalls") == []
+    page.locator("#tzChips .tz-chip-remove").first.click()
+    assert page.locator("#tzSuggestionsRow").is_hidden() is False
 
 
 @pytest.mark.parametrize("path", ["/", "/digital/"])
@@ -1116,17 +1111,13 @@ def test_every_dashboard_builder_control_reaches_url_and_preview_dom(
         ) == ["day", "day"]
 
 
-@pytest.mark.parametrize(
-    ("path", "production_base"), [ANALOG_DASHBOARD_CASE]
-)
 def test_dashboard_builder_copy_and_open_receive_exact_production_url(
     page: Page,
     app_url: str,
-    path: str,
-    production_base: str,
 ) -> None:
+    production_base = "https://clocksimulator.com/"
     install_clipboard_mock(page, "success")
-    open_builder(page, app_url, path, "dashboard")
+    open_builder(page, app_url, "/", "dashboard")
     page.evaluate(
         """() => {
             window.__openCalls = [];
@@ -1198,6 +1189,9 @@ def test_real_cross_origin_iframe_contract_across_renderers_themes_and_sizes(
         assert frame.locator(".clock-grid .clock-cell").count() == 2
         assert frame.locator(".clock-grid [filter]").count() == 0
         assert frame.locator(".clock-label").all_text_contents() == ["UTC", "Kathmandu"]
+        assert frame.locator(".clock-label").evaluate_all(
+            "elements => elements.every(element => element.checkVisibility())"
+        ) is True
         assert frame.locator(".clock-grid .clock-cell svg").evaluate_all(
             "elements => elements.map(element => element.getAttribute('aria-label'))"
         ) == ["UTC: 12:00", "Kathmandu: 17:45"]
