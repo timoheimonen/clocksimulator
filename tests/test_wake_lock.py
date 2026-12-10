@@ -244,12 +244,11 @@ def read_saved_intent(page: Page) -> bool:
     )
 
 
-@pytest.mark.parametrize("path", [pytest.param("", id="analog")])
 def test_missing_api_keeps_control_unavailable_without_errors(
-    page: Page, app_url: str, path: str
+    page: Page, app_url: str
 ) -> None:
     install_missing_wake_lock_api(page)
-    open_wake_page(page, app_url, path)
+    open_wake_page(page, app_url, "")
     reveal_controls(page)
 
     assert page.evaluate("() => window.__wakeLockApiIsAbsent") is True
@@ -266,8 +265,8 @@ def test_missing_api_keeps_control_unavailable_without_errors(
     assert page.locator("#wakeLockToggle").is_checked() is False
 
 
-@pytest.mark.parametrize("path", [pytest.param("", id="analog")])
-def test_supported_api_defaults_off_without_request(
+@pytest.mark.parametrize("path", ["", "/digital/"], ids=("analog", "digital"))
+def test_toggle_off_releases_active_sentinel_once(
     page: Page, app_url: str, path: str
 ) -> None:
     install_visibility_mock(page)
@@ -284,20 +283,10 @@ def test_supported_api_defaults_off_without_request(
         "sentinels": [],
         "unhandled": [],
     }
-
     set_visibility(page, "hidden")
     set_visibility(page, "visible")
-
     assert wake_snapshot(page)["requests"] == []
 
-
-@pytest.mark.parametrize("path", ["", "/digital/"], ids=("analog", "digital"))
-def test_toggle_off_releases_active_sentinel_once(
-    page: Page, app_url: str, path: str
-) -> None:
-    install_visibility_mock(page)
-    install_wake_lock_mock(page)
-    open_wake_page(page, app_url, path)
     click_control(page, "label.wake-lock-toggle")
 
     state = wake_snapshot(page)
@@ -306,6 +295,12 @@ def test_toggle_off_releases_active_sentinel_once(
     ]
     assert state["pendingIds"] == [1]
     assert state["activeSentinelIds"] == []
+
+    set_visibility(page, "visible")
+    state = wake_snapshot(page)
+    assert len(state["requests"]) == 1
+    assert state["pendingIds"] == [1]
+
     resolve_next(page)
     assert page.locator("#wakeLockToggle").is_checked() is True
     assert wake_snapshot(page)["activeSentinelIds"] == ["sentinel-1"]
@@ -335,12 +330,11 @@ def test_toggle_off_releases_active_sentinel_once(
     assert state["unhandled"] == []
 
 
-@pytest.mark.parametrize("path", [pytest.param("", id="analog")])
 def test_saved_true_requests_lock_on_parameterless_load(
-    page: Page, app_url: str, path: str
+    page: Page, app_url: str
 ) -> None:
     install_wake_lock_mock(page)
-    open_wake_page(page, app_url, path, saved_intent=True)
+    open_wake_page(page, app_url, "/digital/", saved_intent=True)
 
     assert wake_snapshot(page)["requests"] == [
         {"id": 1, "type": "screen", "status": "pending", "sentinelId": None}
@@ -350,13 +344,12 @@ def test_saved_true_requests_lock_on_parameterless_load(
     assert read_saved_intent(page) is True
 
 
-@pytest.mark.parametrize("path", [pytest.param("", id="analog")])
 def test_rejected_request_retries_once_after_hidden_to_visible_transition(
-    page: Page, app_url: str, path: str
+    page: Page, app_url: str
 ) -> None:
     install_visibility_mock(page)
     install_wake_lock_mock(page)
-    open_wake_page(page, app_url, path, saved_intent=False)
+    open_wake_page(page, app_url, "", saved_intent=False)
     click_control(page, "label.wake-lock-toggle")
     assert read_saved_intent(page) is True
 
@@ -379,13 +372,12 @@ def test_rejected_request_retries_once_after_hidden_to_visible_transition(
     assert state["unhandled"] == []
 
 
-@pytest.mark.parametrize("path", [pytest.param("", id="analog")])
 def test_system_release_preserves_intent_and_reacquires_when_visible(
-    page: Page, app_url: str, path: str
+    page: Page, app_url: str
 ) -> None:
     install_visibility_mock(page)
     install_wake_lock_mock(page)
-    open_wake_page(page, app_url, path, saved_intent=False)
+    open_wake_page(page, app_url, "/digital/", saved_intent=False)
     click_control(page, "label.wake-lock-toggle")
     sentinel_id = resolve_next(page)
 
@@ -436,16 +428,51 @@ def test_rapid_on_then_off_releases_late_sentinel_without_reactivating_ui(
     assert state["unhandled"] == []
 
 
-@pytest.mark.parametrize("path", [pytest.param("", id="analog")])
-def test_embed_hides_control_and_never_requests_lock(
+@pytest.mark.parametrize("path", ["", "/digital/"], ids=("analog", "digital"))
+def test_hidden_tab_while_request_pending_releases_sentinel_and_reacquires_when_visible(
     page: Page, app_url: str, path: str
+) -> None:
+    install_visibility_mock(page)
+    install_wake_lock_mock(page)
+    open_wake_page(page, app_url, path, saved_intent=False)
+
+    click_control(page, "label.wake-lock-toggle")
+    assert wake_snapshot(page)["pendingIds"] == [1]
+
+    set_visibility(page, "hidden")
+    resolve_next(page)
+    state = wake_snapshot(page)
+
+    assert state["activeSentinelIds"] == []
+    assert state["sentinels"] == [
+        {
+            "id": "sentinel-1",
+            "requestId": 1,
+            "released": True,
+            "releaseCalls": 1,
+        }
+    ]
+    assert page.locator("#wakeLockToggle").is_checked() is True
+    assert read_saved_intent(page) is True
+    assert state["unhandled"] == []
+
+    set_visibility(page, "visible")
+    state = wake_snapshot(page)
+    assert len(state["requests"]) == 2
+    assert state["pendingIds"] == [2]
+    resolve_next(page)
+    assert wake_snapshot(page)["activeSentinelIds"] == ["sentinel-2"]
+
+
+def test_embed_hides_control_and_never_requests_lock(
+    page: Page, app_url: str
 ) -> None:
     install_visibility_mock(page)
     install_wake_lock_mock(page)
     open_wake_page(
         page,
         app_url,
-        path,
+        "/digital/",
         saved_intent=True,
         params={"embed": "true"},
     )

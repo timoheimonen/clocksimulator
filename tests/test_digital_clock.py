@@ -4,10 +4,15 @@ import pytest
 from playwright.sync_api import Page
 
 from tests.helpers import (
-    SETTINGS_KEY,
     install_timer_probe,
+    install_visibility_mock,
     open_page,
     set_test_time,
+)
+
+PLACEHOLDER_FAVICON = (
+    "data:image/png;base64,"
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQI12NgAAIABQABNjN9GQAAAABJRU5ErkJggg=="
 )
 
 
@@ -56,46 +61,85 @@ def test_digital_page_renders_local_time(page: Page, app_url: str) -> None:
     assert page.evaluate("() => document.getElementById('digitalMeta').hidden") is True
 
 
-def test_digital_seconds_hide(page: Page, app_url: str) -> None:
-    open_digital(page, app_url, {"seconds": "hide"})
-    assert digital_text(page) == "12:00"
-    assert page.evaluate("() => getComputedStyle(document.querySelector('.second-mode-toggle')).display") == "none"
-    assert page.evaluate("() => document.getElementById('timeAnnounce').textContent") == "The time is 12:00"
-
-
+@pytest.mark.parametrize(
+    "extra_params",
+    [
+        pytest.param({}, id="single"),
+        pytest.param({"tz": "UTC,Asia/Kathmandu"}, id="dashboard"),
+    ],
+)
 def test_digital_seconds_hidden_updates_once_at_next_minute_boundary(
     page: Page,
     app_url: str,
+    extra_params: dict[str, str],
 ) -> None:
     open_digital(
         page,
         app_url,
-        {"seconds": "hide"},
+        {"seconds": "hide", **extra_params},
         fixed_time="2026-01-01T12:00:59.500Z",
     )
-    time = page.locator("#digitalTime")
-    assert time.text_content() == "12:00"
-    assert time.get_attribute("datetime") == "12:00:59"
-    assert page.locator("#timeAnnounce").text_content() == "The time is 12:00"
+    assert page.evaluate(
+        "() => getComputedStyle(document.querySelector('.second-mode-toggle')).display"
+    ) == "none"
 
-    set_test_time(page, "2026-01-01T12:01:00.000Z", advance_milliseconds=500)
+    if extra_params:
+        times = page.locator(".digital-grid .digital-time")
+        assert times.all_text_contents() == ["12:00", "17:45"]
+        assert times.evaluate_all(
+            "elements => elements.map(element => element.getAttribute('datetime'))"
+        ) == ["12:00:59", "17:45:59"]
+        assert page.locator("#timeAnnounce").text_content() == "UTC 12:00, Kathmandu 17:45"
 
-    assert time.text_content() == "12:01"
-    assert time.get_attribute("datetime") == "12:01:00"
-    assert page.locator("#timeAnnounce").text_content() == "The time is 12:01"
+        set_test_time(page, "2026-01-01T12:01:00.000Z", advance_milliseconds=500)
+
+        assert times.all_text_contents() == ["12:01", "17:46"]
+        assert times.evaluate_all(
+            "elements => elements.map(element => element.getAttribute('datetime'))"
+        ) == ["12:01:00", "17:46:00"]
+        assert page.locator("#timeAnnounce").text_content() == "UTC 12:01, Kathmandu 17:46"
+    else:
+        time = page.locator("#digitalTime")
+        assert time.text_content() == "12:00"
+        assert time.get_attribute("datetime") == "12:00:59"
+        assert page.locator("#timeAnnounce").text_content() == "The time is 12:00"
+
+        set_test_time(page, "2026-01-01T12:01:00.000Z", advance_milliseconds=500)
+
+        assert time.text_content() == "12:01"
+        assert time.get_attribute("datetime") == "12:01:00"
+        assert page.locator("#timeAnnounce").text_content() == "The time is 12:01"
 
 
 def test_digital_seconds_toggle_hides_seconds(page: Page, app_url: str) -> None:
-    open_digital(page, app_url)
+    clock = install_timer_probe(page, "2026-01-01T12:00:15.250Z", manual=True)
+    open_digital(page, app_url, fixed_time="2026-01-01T12:00:15.250Z")
+
+    def active_timeout_delays() -> list[float]:
+        return sorted(
+            record.delay
+            for record in clock.timers()
+            if record.kind == "timeout" and not record.cleared
+        )
+
+    assert digital_text(page) == "12:00:15"
+    assert active_timeout_delays() == [750, 44750]
+
     page.evaluate("() => document.getElementById('secondModeToggle').click()")
     assert digital_text(page) == "12:00"
+    assert active_timeout_delays() == [44750, 44750]
+
+    page.evaluate("() => document.getElementById('secondModeToggle').click()")
+    assert digital_text(page) == "12:00:15"
+    assert active_timeout_delays() == [750, 44750]
 
 
 @pytest.mark.parametrize(
-    ("fixed_time", "expected_text", "expected_announcement"),
+    ("fixed_time", "expected_text", "expected_datetime", "expected_announcement"),
     [
-        pytest.param("2026-01-01T00:00:00Z", "12:00:00 AM", "The time is 12:00 AM", id="midnight"),
-        pytest.param("2026-01-01T12:00:00Z", "12:00:00 PM", "The time is 12:00 PM", id="noon"),
+        pytest.param("2026-01-01T00:00:00Z", "12:00:00 AM", "00:00:00", "The time is 12:00 AM", id="midnight"),
+        pytest.param("2026-01-01T12:00:00Z", "12:00:00 PM", "12:00:00", "The time is 12:00 PM", id="noon"),
+        pytest.param("2026-01-01T13:05:09Z", "01:05:09 PM", "13:05:09", "The time is 01:05 PM", id="afternoon"),
     ],
 )
 def test_digital_format_12_hour(
@@ -103,10 +147,12 @@ def test_digital_format_12_hour(
     app_url: str,
     fixed_time: str,
     expected_text: str,
+    expected_datetime: str,
     expected_announcement: str,
 ) -> None:
     open_digital(page, app_url, {"format": "12"}, fixed_time=fixed_time)
     assert digital_text(page) == expected_text
+    assert page.locator("#digitalTime").get_attribute("datetime") == expected_datetime
     assert page.evaluate("() => document.getElementById('timeAnnounce').textContent") == expected_announcement
 
 
@@ -114,14 +160,9 @@ def test_digital_timezone(page: Page, app_url: str) -> None:
     open_digital(page, app_url, {"tz": "Europe/Helsinki"})
     assert digital_text(page) == "14:00:00"
     assert page.evaluate("() => document.getElementById('digitalLabel').textContent") == "Helsinki"
+    assert page.evaluate("() => document.getElementById('digitalLabel').hidden") is False
+    assert page.evaluate("() => document.getElementById('digitalMeta').hidden") is False
     assert page.evaluate("() => document.title") == "clocksimulator.com - Digital - Europe/Helsinki"
-
-
-def test_digital_embed_mode_defaults_dark_and_hides_controls(page: Page, app_url: str) -> None:
-    open_digital(page, app_url, {"embed": "true"})
-    assert page.evaluate("() => document.body.classList.contains('embed-mode')") is True
-    assert page.evaluate("() => document.documentElement.classList.contains('dark-mode')") is True
-    assert page.evaluate("() => document.querySelector('.toggle-wrapper').offsetWidth") == 0
 
 
 def test_digital_daynight_show(page: Page, app_url: str) -> None:
@@ -133,18 +174,6 @@ def test_digital_daynight_show(page: Page, app_url: str) -> None:
     assert page.evaluate("() => !!document.querySelector('#dayNightIcon svg .daynight-sun')") is True
     assert page.evaluate("() => getComputedStyle(document.querySelector('#dayNightIcon .daynight-sun')).display") == "block"
     assert page.evaluate("() => getComputedStyle(document.querySelector('#dayNightIcon .daynight-moon')).display") == "none"
-
-
-def test_digital_saved_settings_seconds_hidden(page: Page, app_url: str) -> None:
-    open_digital(
-        page,
-        app_url,
-        localStorage_items={
-            SETTINGS_KEY: '{"theme":"light","wakeLock":false,"secondModeTick":true,"digitalShowSeconds":false}'
-        },
-    )
-    assert digital_text(page) == "12:00"
-    assert page.evaluate("() => document.getElementById('secondModeToggle').checked") is False
 
 
 def test_digital_dashboard_live_region_remains_accessible(page: Page, app_url: str) -> None:
@@ -188,18 +217,11 @@ def test_digital_dashboard_live_region_remains_accessible(page: Page, app_url: s
     assert page.evaluate("() => document.getElementById('timeAnnounce').textContent") == result["announcement"]
     assert page.evaluate("() => window.__timeAnnounceMutationCount") == 0
 
-
-def test_digital_dashboard_labels_and_times(page: Page, app_url: str) -> None:
-    open_digital(page, app_url, {"tz": "UTC,Europe/Helsinki,America/New_York"})
-    result = page.evaluate("""() => ({
-        labels: Array.from(document.querySelectorAll('.digital-grid .digital-label')).map(el => el.textContent),
-        times: Array.from(document.querySelectorAll('.digital-grid .digital-time')).map(el => el.textContent)
-    })""")
-    assert result["labels"] == ["UTC", "Helsinki", "New York"]
-    assert result["times"] == ["12:00:00", "14:00:00", "07:00:00"]
-    assert page.locator(".digital-grid").count() == 1
-    assert page.locator(".digital-grid .digital-cell").count() == 3
-    assert page.locator("#digitalContainer").is_hidden() is True
+    set_test_time(page, "2026-01-01T12:01:00.250Z", advance_milliseconds=1000)
+    assert page.evaluate("() => document.getElementById('timeAnnounce').textContent") == (
+        "UTC 12:01, Kathmandu 17:46"
+    )
+    assert page.evaluate("() => window.__timeAnnounceMutationCount") == 1
 
 
 def test_digital_dashboard_12_hour_text_fits_viewport(page: Page, app_url: str) -> None:
@@ -251,11 +273,35 @@ def test_digital_dashboard_invalid_timezone_ignored(page: Page, app_url: str) ->
     assert cells.evaluate_all(
         "elements => elements.map(element => element.getAttribute('aria-label'))"
     ) == ["UTC: 12:00:00", "Kathmandu: 17:45:00"]
+    assert page.locator("#digitalContainer").is_hidden() is True
     assert page.title() == "clocksimulator.com - Digital Dashboard"
 
 
-def test_digital_dashboard_all_invalid_timezone_falls_back(page: Page, app_url: str) -> None:
-    open_digital(page, app_url, {"tz": "Fake/One,Fake/Two"})
+@pytest.mark.parametrize(
+    ("timezone_value", "expected_title", "expected_label"),
+    [
+        pytest.param(
+            "UTC,Invalid/Timezone",
+            "clocksimulator.com - Digital - UTC",
+            "UTC",
+            id="mixed-fallback",
+        ),
+        pytest.param(
+            "Fake/One,Fake/Two",
+            "Fullscreen Online Digital Clock | Clocksimulator.com",
+            "",
+            id="all-invalid",
+        ),
+    ],
+)
+def test_digital_dashboard_fallbacks_render_initialized_single_clock(
+    page: Page,
+    app_url: str,
+    timezone_value: str,
+    expected_title: str,
+    expected_label: str,
+) -> None:
+    open_digital(page, app_url, {"tz": timezone_value})
     assert page.evaluate("() => !!document.querySelector('.digital-grid')") is False
     assert page.locator("#digitalTime").is_visible() is True
     assert digital_text(page) == "12:00:00"
@@ -263,6 +309,8 @@ def test_digital_dashboard_all_invalid_timezone_falls_back(page: Page, app_url: 
     assert page.locator("#digitalContainer").get_attribute("aria-label") == (
         "The time is 12:00:00"
     )
+    assert page.locator("#digitalLabel").text_content() == expected_label
+    assert page.title() == expected_title
 
 
 def test_digital_schedule_uses_render_timestamp_across_minute_boundary(
@@ -289,23 +337,7 @@ def test_digital_background_initial_load_pauses_ticks_until_visible(
     page: Page,
     app_url: str,
 ) -> None:
-    page.add_init_script("""
-        (function () {
-            let state = 'hidden';
-            Object.defineProperty(document, 'visibilityState', {
-                configurable: true,
-                get: function () { return state; }
-            });
-            Object.defineProperty(document, 'hidden', {
-                configurable: true,
-                get: function () { return state !== 'visible'; }
-            });
-            window.__setHiddenInitVisibility = function (next) {
-                state = next;
-                document.dispatchEvent(new Event('visibilitychange'));
-            };
-        })();
-    """)
+    install_visibility_mock(page, initial_state="hidden")
     clock = install_timer_probe(page, "2026-01-01T12:00:00.250Z", manual=True)
     open_digital(
         page,
@@ -313,20 +345,21 @@ def test_digital_background_initial_load_pauses_ticks_until_visible(
         {"embed": "true"},
         fixed_time="2026-01-01T12:00:00.250Z",
     )
-    active_while_hidden = [
-        record.delay
-        for record in clock.timers()
-        if record.kind == "timeout" and not record.cleared
-    ]
-    assert active_while_hidden == []
 
-    page.evaluate("() => window.__setHiddenInitVisibility('visible')")
-    active_when_visible = [
-        record.delay
-        for record in clock.timers()
-        if record.kind == "timeout" and not record.cleared
-    ]
-    assert active_when_visible == [750]
+    def active_timeouts() -> list[float]:
+        return [
+            record.delay
+            for record in clock.timers()
+            if record.kind == "timeout" and not record.cleared
+        ]
+
+    assert active_timeouts() == []
+
+    page.evaluate("() => window.__setTestVisibility('visible')")
+    assert active_timeouts() == [750]
+
+    page.evaluate("() => window.__setTestVisibility('hidden')")
+    assert active_timeouts() == []
 
 
 def test_digital_zero_size_initial_box_refits_when_revealed(
@@ -406,3 +439,60 @@ def test_digital_minimum_embed_dimensions_do_not_clip_meta_or_overflow(
     assert geometry["metaBottom"] <= geometry["containerBottom"]
     assert geometry["metaLeft"] >= 0
     assert geometry["metaRight"] <= geometry["innerWidth"]
+
+
+def test_digital_resize_refits_text_and_updates_favicon(
+    page: Page,
+    app_url: str,
+) -> None:
+    page.set_viewport_size({"width": 1280, "height": 720})
+    open_digital(page, app_url)
+    favicon = page.locator("#favicon").get_attribute("href")
+    assert favicon is not None
+    assert favicon.startswith("data:image/png;base64,")
+    assert favicon != PLACEHOLDER_FAVICON
+    initial_size = page.evaluate(
+        "() => parseFloat(document.getElementById('digitalTime').style.getPropertyValue('--digital-font-size'))"
+    )
+    assert initial_size > 0
+
+    page.set_viewport_size({"width": 320, "height": 256})
+    page.wait_for_function(
+        "initial => parseFloat(document.getElementById('digitalTime').style.getPropertyValue('--digital-font-size')) < initial",
+        arg=initial_size,
+    )
+    single_metrics = page.evaluate("""() => {
+        const time = document.getElementById('digitalTime');
+        return {
+            timeScroll: time.scrollWidth,
+            timeClient: time.clientWidth,
+            docScroll: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth
+        };
+    }""")
+    assert single_metrics["timeScroll"] <= single_metrics["timeClient"] + 1
+    assert single_metrics["docScroll"] <= single_metrics["innerWidth"]
+
+    page.set_viewport_size({"width": 1280, "height": 720})
+    open_digital(page, app_url, {"tz": "UTC,Asia/Tokyo"})
+    initial_cell_size = page.evaluate(
+        "() => parseFloat(document.querySelector('.digital-grid .digital-time').style.getPropertyValue('--cell-font-size'))"
+    )
+    assert initial_cell_size > 0
+
+    page.set_viewport_size({"width": 360, "height": 256})
+    page.wait_for_function(
+        "initial => parseFloat(document.querySelector('.digital-grid .digital-time').style.getPropertyValue('--cell-font-size')) < initial",
+        arg=initial_cell_size,
+    )
+    dashboard_metrics = page.evaluate("""() => ({
+        docScroll: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        times: Array.from(document.querySelectorAll('.digital-grid .digital-time')).map(el => ({
+            scrollWidth: el.scrollWidth,
+            clientWidth: el.clientWidth
+        }))
+    })""")
+    assert dashboard_metrics["docScroll"] <= dashboard_metrics["innerWidth"]
+    assert len(dashboard_metrics["times"]) == 2
+    assert all(t["scrollWidth"] <= t["clientWidth"] + 1 for t in dashboard_metrics["times"])

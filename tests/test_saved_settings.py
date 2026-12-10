@@ -15,6 +15,7 @@ from tests.helpers import (
     navigate_clock_page,
     open_page,
     reload_clock_page,
+    set_test_time,
     wait_for_clock_ready,
 )
 
@@ -147,6 +148,13 @@ def test_user_changes_survive_real_reload(
         wake_lock=True,
         seconds=False,
     )
+    if path:
+        assert page.locator("#digitalTime").text_content() == "12:00"
+    else:
+        set_test_time(page, "2026-01-01T12:00:00.500Z")
+        page.wait_for_function(
+            "() => document.getElementById('secondHand').style.getPropertyValue('--second-angle') === '3deg'"
+        )
     assert read_saved_settings(page) == expected_settings
 
 
@@ -207,7 +215,7 @@ def test_navigation_round_trip_preserves_shared_and_independent_fields(
     assert read_saved_settings(page) == after_digital
 
 
-@pytest.mark.parametrize("path", [pytest.param("", id="analog")])
+@pytest.mark.parametrize("path", ["", "/digital/"], ids=("analog", "digital"))
 def test_disabling_saved_settings_then_reloading_restores_defaults(
     page: Page, app_url: str, path: str
 ) -> None:
@@ -322,6 +330,7 @@ def test_write_time_reread_preserves_other_page_field_and_unknown_fields(
             id="analog-wrong_field_types",
         ),
         pytest.param("/digital/", '{"digitalShowSeconds":false}', id="digital-partial"),
+        pytest.param("/digital/", "{broken", id="digital-malformed-json"),
     ],
 )
 def test_invalid_saved_data_is_safely_normalized_on_next_write(
@@ -372,7 +381,7 @@ def test_missing_wake_lock_api_does_not_overwrite_saved_true_intent(
     assert saved["wakeLock"] is True
 
 
-@pytest.mark.parametrize("path", [pytest.param("", id="analog")])
+@pytest.mark.parametrize("path", ["", "/digital/"], ids=("analog", "digital"))
 def test_stored_transparent_theme_is_not_a_top_level_persistent_theme(
     page: Page, app_url: str, path: str
 ) -> None:
@@ -386,44 +395,8 @@ def test_stored_transparent_theme_is_not_a_top_level_persistent_theme(
     assert saved["theme"] == "light"
 
 
-@pytest.mark.parametrize(
-    ("path", "blocked_method"),
-    [pytest.param("", "setItem", id="analog-setItem")],
-)
-def test_individual_storage_api_exceptions_are_silent_and_ui_remains_operable(
-    page: Page,
-    app_url: str,
-    path: str,
-    blocked_method: str,
-) -> None:
-    page.add_init_script(
-        """(function (blockedMethod) {
-            const original = Storage.prototype[blockedMethod];
-            Object.defineProperty(Storage.prototype, blockedMethod, {
-                configurable: true,
-                value: function() {
-                    window.__blockedStorageCalls = (window.__blockedStorageCalls || 0) + 1;
-                    throw new DOMException('Blocked ' + blockedMethod, 'SecurityError');
-                }
-            });
-            window.__originalBlockedStorageMethod = original;
-        })(%s);""" % json.dumps(blocked_method)
-    )
-    open_clock(page, app_url, path=path)
-
-    open_about(page)
-    click_control(page, "#saveSettingsLabel")
-    click_control(page, "label.theme-toggle")
-    open_about(page)
-    click_control(page, "#saveSettingsLabel")
-
-    assert page.locator("#saveSettingsToggle").is_checked() is False
-    assert page.evaluate("() => window.__blockedStorageCalls || 0") >= 1
-    assert_theme(page, "dark")
-
-
-@pytest.mark.parametrize("path", [pytest.param("/digital/", id="digital")])
-def test_all_blocked_storage_operations_are_handled_silently(
+@pytest.mark.parametrize("path", ["", "/digital/"], ids=("analog", "digital"))
+def test_blocked_storage_operations_are_silent_and_ui_remains_operable(
     page: Page, app_url: str, path: str
 ) -> None:
     page.add_init_script("""

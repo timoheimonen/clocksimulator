@@ -7,9 +7,15 @@ from tests.helpers import (
     click_control,
     install_test_clock,
     install_timer_probe,
+    install_visibility_mock,
     open_page,
     set_test_time,
     theme_name,
+)
+
+PLACEHOLDER_FAVICON = (
+    "data:image/png;base64,"
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQI12NgAAIABQABNjN9GQAAAABJRU5ErkJggg=="
 )
 
 
@@ -213,6 +219,20 @@ def install_animation_frame_counter(page: Page, fixed_time: str) -> None:
     page.add_init_script("""
         window.__animationFrameRequests = 0;
         const originalRequestAnimationFrame = window.requestAnimationFrame.bind(window);
+        window.__waitNativeAnimationFrames = function (count) {
+            return new Promise(function (resolve) {
+                let remaining = count;
+                function step() {
+                    remaining -= 1;
+                    if (remaining <= 0) {
+                        resolve();
+                        return;
+                    }
+                    originalRequestAnimationFrame(step);
+                }
+                originalRequestAnimationFrame(step);
+            });
+        };
         window.requestAnimationFrame = function (callback) {
             window.__animationFrameRequests += 1;
             return originalRequestAnimationFrame(callback);
@@ -220,10 +240,16 @@ def install_animation_frame_counter(page: Page, fixed_time: str) -> None:
     """)
 
 
-def animation_frame_requests_during(page: Page, milliseconds: int) -> int:
-    before = page.evaluate("() => window.__animationFrameRequests")
-    page.wait_for_timeout(milliseconds)
-    return page.evaluate("() => window.__animationFrameRequests") - before
+def count_app_animation_frames(page: Page, native_frames: int = 8) -> int:
+    return page.evaluate(
+        """async count => {
+            await window.__waitNativeAnimationFrames(1);
+            const before = window.__animationFrameRequests;
+            await window.__waitNativeAnimationFrames(count);
+            return window.__animationFrameRequests - before;
+        }""",
+        native_frames,
+    )
 
 
 def pending_timeout_delays(clock) -> list[float]:
@@ -247,17 +273,17 @@ def test_clock_waits_for_next_second_when_nothing_moves_between_seconds(
     clock = install_timer_probe(page, fixed_time)
     install_animation_frame_counter(page, fixed_time)
     open_page(page, app_url, params, fixed_time=fixed_time)
-    assert animation_frame_requests_during(page, 300) <= 1
+    assert count_app_animation_frames(page) <= 1
     assert expected_delay in pending_timeout_delays(clock)
 
 
 def test_clock_updates_every_frame_in_smooth_mode_and_tick_bounce(page: Page, app_url: str) -> None:
     install_animation_frame_counter(page, "2026-01-01T12:00:00.500Z")
     open_page(page, app_url, {"seconds": "smooth"}, fixed_time="2026-01-01T12:00:00.500Z")
-    assert animation_frame_requests_during(page, 300) > 5
+    assert count_app_animation_frames(page) >= 5
 
     open_page(page, app_url, fixed_time="2026-01-01T12:00:00.050Z")
-    assert animation_frame_requests_during(page, 300) > 5
+    assert count_app_animation_frames(page) >= 5
 
 
 def test_switching_to_smooth_mode_cancels_wait_for_next_second(page: Page, app_url: str) -> None:
@@ -302,7 +328,7 @@ def test_css_smooth_mode_waits_between_seconds_and_toggles_without_duplicate_tim
     )
     assert smooth_state == {"sweeping": True, "delay": "-0.050s"}
     assert pending_timeout_delays(clock).count(950) == 1
-    assert animation_frame_requests_during(page, 300) <= 1
+    assert count_app_animation_frames(page) <= 1
 
     clock.set_time("2026-01-01T12:00:00.500Z")
     page.evaluate(
@@ -322,3 +348,107 @@ def test_css_smooth_mode_waits_between_seconds_and_toggles_without_duplicate_tim
     assert sweeping_after_tick is False
     assert pending_timeout_delays(clock).count(950) == 0
     assert pending_timeout_delays(clock).count(500) == 1
+
+
+def test_analog_defaults_dial_elements_and_favicon_lifecycle(
+    page: Page, app_url: str
+) -> None:
+    install_visibility_mock(page)
+    clock = install_timer_probe(page, "2026-01-01T12:00:00Z", manual=True)
+    open_page(page, app_url, fixed_time="2026-01-01T12:00:00Z")
+
+    tick_widths = page.locator("#ticks line").evaluate_all(
+        "elements => elements.map(element => element.getAttribute('stroke-width'))"
+    )
+    assert len(tick_widths) == 60
+    assert tick_widths.count("2") == 12
+    assert tick_widths.count("1") == 48
+    assert page.locator("#numbers text").all_text_contents() == [str(h) for h in range(1, 13)]
+    assert page.locator("#numbers").evaluate(
+        "element => getComputedStyle(element).display"
+    ) != "none"
+    assert page.locator("#clockBorder").get_attribute("stroke") == "var(--clock-border)"
+    assert page.locator("#secondHand").evaluate(
+        "element => getComputedStyle(element).display"
+    ) != "none"
+    assert page.locator("#clock [filter]").count() == 4
+
+    initial_favicon = page.locator("#favicon").get_attribute("href")
+    assert initial_favicon is not None
+    assert initial_favicon.startswith("data:image/png;base64,")
+    assert initial_favicon != PLACEHOLDER_FAVICON
+    assert pending_timeout_delays(clock).count(60000) == 1
+
+    page.evaluate("() => window.__setTestVisibility('hidden')")
+    assert pending_timeout_delays(clock).count(60000) == 0
+
+    clock.set_time("2026-01-01T12:05:00Z")
+    page.evaluate("() => window.__setTestVisibility('visible')")
+    updated_favicon = page.locator("#favicon").get_attribute("href")
+    assert updated_favicon is not None
+    assert updated_favicon.startswith("data:image/png;base64,")
+    assert updated_favicon != initial_favicon
+    assert pending_timeout_delays(clock).count(60000) == 1
+
+
+def test_analog_background_tab_pauses_clock_and_resyncs_css_smooth_sweep(
+    page: Page, app_url: str
+) -> None:
+    install_visibility_mock(page, initial_state="hidden")
+    clock = install_timer_probe(page, "2026-01-01T12:00:10.000Z", manual=True)
+    open_page(
+        page,
+        app_url,
+        {"embed": "true", "shadows": "false", "seconds": "smooth"},
+        fixed_time="2026-01-01T12:00:10.000Z",
+    )
+    assert pending_timeout_delays(clock) == []
+
+    clock.set_time("2026-01-01T12:00:25.500Z")
+    page.evaluate("() => window.__setTestVisibility('visible')")
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    first_state = page.evaluate(
+        """() => {
+            const hand = document.getElementById('secondHand');
+            return {
+                variant: hand.classList.contains('smooth-sweep-a')
+                    ? 'a'
+                    : hand.classList.contains('smooth-sweep-b')
+                        ? 'b'
+                        : '',
+                delay: hand.style.getPropertyValue('--second-sweep-delay')
+            };
+        }"""
+    )
+    assert first_state["variant"] in {"a", "b"}
+    assert first_state["delay"] == "-25.500s"
+    pending_before_hide = [
+        timer for timer in clock.timers()
+        if timer.kind == "timeout" and timer.calls == 0 and not timer.cleared
+    ]
+    assert [timer.delay for timer in pending_before_hide] == [500]
+
+    page.evaluate("() => window.__setTestVisibility('hidden')")
+    clock.run_timer(pending_before_hide[0].timer_id)
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    assert pending_timeout_delays(clock) == []
+
+    clock.set_time("2026-01-01T12:00:40.250Z")
+    page.evaluate("() => window.__setTestVisibility('visible')")
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    second_state = page.evaluate(
+        """() => {
+            const hand = document.getElementById('secondHand');
+            return {
+                variant: hand.classList.contains('smooth-sweep-a')
+                    ? 'a'
+                    : hand.classList.contains('smooth-sweep-b')
+                        ? 'b'
+                        : '',
+                delay: hand.style.getPropertyValue('--second-sweep-delay')
+            };
+        }"""
+    )
+    assert second_state["variant"] in {"a", "b"}
+    assert second_state["variant"] != first_state["variant"]
+    assert second_state["delay"] == "-40.250s"

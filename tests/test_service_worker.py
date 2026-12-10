@@ -125,6 +125,7 @@ def test_activate_deletes_old_owned_cache_and_preserves_current_and_foreign_cach
             const foreignCache = await caches.open(foreignName);
             await oldCache.put('/old-cache-sentinel', new Response('old'));
             await foreignCache.put('/foreign-cache-sentinel', new Response('foreign'));
+            await foreignCache.put('/robots.txt?foreign-isolation=1', new Response('FOREIGN_SENTINEL'));
             return {
                 oldName: oldName,
                 currentName: currentName,
@@ -149,6 +150,21 @@ def test_activate_deletes_old_owned_cache_and_preserves_current_and_foreign_cach
     assert seeded["oldName"] not in cache_names
     assert seeded["currentName"] in cache_names
     assert seeded["foreignName"] in cache_names
+
+    isolated = service_worker_page.evaluate(
+        """async () => {
+            const response = await fetch('/robots.txt?foreign-isolation=1');
+            return {
+                ok: response.ok,
+                status: response.status,
+                body: await response.text()
+            };
+        }"""
+    )
+    assert isolated["ok"] is True
+    assert isolated["status"] == 200
+    assert "User-agent: *" in isolated["body"]
+    assert "FOREIGN_SENTINEL" not in isolated["body"]
 
 
 def test_runtime_cache_miss_returns_clone_caches_response_and_serves_offline_hit(
@@ -255,102 +271,97 @@ def test_non_ok_runtime_network_response_does_not_create_cache_entry(
     assert result["cached"] is False
 
 
-@pytest.mark.parametrize(
-    ("path", "title", "selector", "expected_text"),
-    [
-        pytest.param(
-            "/?tz=UTC&theme=dark",
-            "clocksimulator.com - UTC",
-            "#clock",
-            None,
-            id="analog-query",
-        ),
-        pytest.param(
-            "/digital/",
-            "Fullscreen Online Digital Clock | Clocksimulator.com",
-            "#digitalTime",
-            None,
-            id="digital-root",
-        ),
-        pytest.param(
-            "/digital",
-            "Fullscreen Online Digital Clock | Clocksimulator.com",
-            "#digitalTime",
-            None,
-            id="digital-without-trailing-slash",
-        ),
-        pytest.param(
-            "/digital/unknown",
-            "Fullscreen Online Digital Clock | Clocksimulator.com",
-            "#digitalTime",
-            None,
-            id="digital-descendant-fallback",
-        ),
-        pytest.param(
-            "/privacy",
-            "Privacy Policy - clocksimulator.com",
-            "main h1",
-            "Privacy Policy",
-            id="privacy-policy-public",
-        ),
-        pytest.param(
-            "/privacy/",
-            "Privacy Policy - clocksimulator.com",
-            "main h1",
-            "Privacy Policy",
-            id="privacy-policy-trailing-slash",
-        ),
-        pytest.param(
-            "/TOS.html?source=test",
-            "Terms of Service - clocksimulator.com",
-            "main h1",
-            "Terms of Service",
-            id="terms-of-service-legacy-query",
-        ),
-        pytest.param(
-            "/TOS/",
-            "Terms of Service - clocksimulator.com",
-            "main h1",
-            "Terms of Service",
-            id="terms-of-service-trailing-slash",
-        ),
-        pytest.param(
-            "/unknown-offline-route",
-            "Fullscreen Online Analog Clock | Clocksimulator.com",
-            "#clock",
-            None,
-            id="unknown-route-root-fallback",
-        ),
-    ],
-)
-def test_offline_navigation_returns_expected_document(
+def assert_offline_navigations(
     service_worker_page: Page,
     app_url: str,
-    path: str,
-    title: str,
-    selector: str,
-    expected_text: str | None,
+    routes: list[tuple[str, str, str, str | None]],
 ) -> None:
     prepare_controlled_page(service_worker_page, app_url)
     service_worker_page.context.set_offline(True)
     try:
         service_worker_page.wait_for_function("() => navigator.onLine === false")
-        response = service_worker_page.goto(
-            app_url.rstrip("/") + path, wait_until="domcontentloaded"
-        )
-
-        assert response is not None
-        assert response.ok
-        assert_document(service_worker_page, title, selector, expected_text)
-        assert service_worker_page.evaluate(
-            "() => location.pathname + location.search"
-        ) == path
-        if path == "/?tz=UTC&theme=dark":
-            assert service_worker_page.locator("html").evaluate(
-                "element => element.classList.contains('dark-mode')"
+        for path, title, selector, expected_text in routes:
+            response = service_worker_page.goto(
+                app_url.rstrip("/") + path, wait_until="domcontentloaded"
             )
+            assert response is not None, path
+            assert response.ok, path
+            assert_document(service_worker_page, title, selector, expected_text)
+            assert service_worker_page.evaluate(
+                "() => location.pathname + location.search"
+            ) == path
+            if path == "/?tz=UTC&theme=dark":
+                assert service_worker_page.locator("html").evaluate(
+                    "element => element.classList.contains('dark-mode')"
+                )
     finally:
         service_worker_page.context.set_offline(False)
+
+
+def test_offline_clock_navigations_and_fallbacks(
+    service_worker_page: Page,
+    app_url: str,
+) -> None:
+    assert_offline_navigations(
+        service_worker_page,
+        app_url,
+        [
+            ("/?tz=UTC&theme=dark", "clocksimulator.com - UTC", "#clock", None),
+            ("/digital/", "Fullscreen Online Digital Clock | Clocksimulator.com", "#digitalTime", None),
+            ("/digital", "Fullscreen Online Digital Clock | Clocksimulator.com", "#digitalTime", None),
+            ("/digital/unknown", "Fullscreen Online Digital Clock | Clocksimulator.com", "#digitalTime", None),
+            ("/digitalized", "Fullscreen Online Analog Clock | Clocksimulator.com", "#clock", None),
+            ("/unknown-offline-route", "Fullscreen Online Analog Clock | Clocksimulator.com", "#clock", None),
+        ],
+    )
+
+
+def test_offline_legal_page_navigations_and_legacy_aliases(
+    service_worker_page: Page,
+    app_url: str,
+) -> None:
+    assert_offline_navigations(
+        service_worker_page,
+        app_url,
+        [
+            ("/privacy", "Privacy Policy - clocksimulator.com", "main h1", "Privacy Policy"),
+            ("/privacy/", "Privacy Policy - clocksimulator.com", "main h1", "Privacy Policy"),
+            ("/privacy.html?source=test", "Privacy Policy - clocksimulator.com", "main h1", "Privacy Policy"),
+            ("/TOS", "Terms of Service - clocksimulator.com", "main h1", "Terms of Service"),
+            ("/TOS/", "Terms of Service - clocksimulator.com", "main h1", "Terms of Service"),
+            ("/TOS.html?source=test", "Terms of Service - clocksimulator.com", "main h1", "Terms of Service"),
+        ],
+    )
+
+
+def test_non_get_and_query_isolated_runtime_fetches(
+    service_worker_page: Page,
+    app_url: str,
+) -> None:
+    prepare_controlled_page(service_worker_page, app_url)
+    cache_name = current_cache_name(service_worker_page)
+    result = service_worker_page.evaluate(
+        """async (name) => {
+            const cache = await caches.open(name);
+            await cache.put('/robots.txt?runtime-key=a', new Response('CACHED_A'));
+            const otherQuery = await fetch('/robots.txt?runtime-key=b');
+            const otherBody = await otherQuery.text();
+            const headResponse = await fetch('/robots.txt?method-check=1', { method: 'HEAD' });
+            const headCached = await cache.match('/robots.txt?method-check=1');
+            return {
+                otherOk: otherQuery.ok,
+                otherBody: otherBody,
+                headOk: headResponse.ok,
+                headCached: Boolean(headCached)
+            };
+        }""",
+        cache_name,
+    )
+    assert result["otherOk"] is True
+    assert "User-agent: *" in result["otherBody"]
+    assert result["otherBody"] != "CACHED_A"
+    assert result["headOk"] is True
+    assert result["headCached"] is False
 
 
 def test_online_navigation_remains_network_first(
