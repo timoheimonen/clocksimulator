@@ -270,8 +270,6 @@ def build_clock_url(
 ) -> str:
     parsed = urlsplit(app_url)
     origin = parsed.scheme + "://" + parsed.netloc
-    if not path and not params and app_url.endswith("?"):
-        return origin + "/?"
     normalized_path = path if path.startswith("/") else "/" + path
     url = origin + (normalized_path or "/")
     if params:
