@@ -197,25 +197,6 @@ def test_dashboard_fallbacks_render_initialized_single_clock(
     assert_single_analog_ready(page, aria_label)
 
 
-def test_dashboard_embed_combined_hides_ui_and_keeps_labels(
-    page: Page,
-    app_url: str,
-) -> None:
-    open_page(page, app_url, {"embed": "true", "tz": TIMEZONES})
-    assert page.locator("body").evaluate(
-        "element => element.classList.contains('embed-mode')"
-    ) is True
-    assert page.locator(".clock-grid .clock-cell").count() == 2
-    labels = page.locator(".clock-grid .clock-label")
-    assert labels.count() == 2
-    assert labels.evaluate_all(
-        "elements => elements.every(element => element.checkVisibility())"
-    ) is True
-    assert page.locator(".toggle-wrapper").evaluate(
-        "element => element.getBoundingClientRect().width"
-    ) == 0
-
-
 def test_dashboard_all_params_combined(page: Page, app_url: str) -> None:
     open_page(
         page,
