@@ -31,6 +31,7 @@ npm install --global wrangler@4.28.0
 ## Common commands
 
 ```bash
+./run_tests.sh tests/test_timezone_dst.py
 ./run_release_tests.sh
 ./run_release_tests.sh --seed 20260718
 ./run_release_tests.sh --dry-run
@@ -82,17 +83,19 @@ Chromium and Firefox share one browser process per session. WebKit restarts the 
 
 `open_page()` installs Playwright's controlled clock, initializes the test origin with empty or explicitly seeded storage, navigates, and waits for exact render readiness. Separate helpers support navigation and reload without clearing storage. Tests that need another timezone use a separate Helsinki context rather than mutating a shared session.
 
-The timer probe records timeout and interval identity, delay, calls, and cancellation. Manual mode invokes callbacks without real waiting. Production and test code must not use sleep-based synchronization.
+The timer probe records timeout and interval identity, delay, calls, and cancellation. Manual mode invokes callbacks without real waiting. Production and test code must not use sleep-based synchronization: analog scheduling checks count app calls against native `requestAnimationFrame` frames, and CSS transition/hover checks await `Element.getAnimations()` completion.
 
-Builder and Wake Lock behavior tests inject test-only CSS that removes transition and animation durations. This does not change `prefers-reduced-motion`, so application JavaScript follows the ordinary-motion path while Playwright avoids waiting for purely decorative transitions. Dedicated normal-motion and reduced-motion tests run without that suppression.
+Builder, Wake Lock, and selected accessibility interaction tests inject test-only CSS that removes transition and animation durations. This does not change `prefers-reduced-motion`, so application JavaScript follows the ordinary-motion path while Playwright avoids waiting for purely decorative transitions. Dedicated normal-motion and reduced-motion tests run without that suppression.
 
-The ordinary asset server is threaded so intercepted document requests can fetch the original response without deadlocking the server. Shutdown closes the socket and joins the serving thread; daemon request threads cannot hold the test process open.
+The local test asset servers (both the main `conftest.py` server and the cross-origin iframe harness in `test_builders.py`) are threaded so intercepted document requests can fetch the original response without deadlocking. Shutdown closes the socket and joins the serving thread; daemon request threads cannot hold the test process open.
 
 Unexpected `pageerror` and `console.error` events fail teardown. A test that intentionally causes an error must declare the exact expected kind, message, URL, and multiplicity. `--tracing=retain-on-failure` records a trace from these custom contexts under `--output`.
 
 ## Time contracts
 
-The browser's default timezone is UTC. The default fixed test time is `2026-01-01T12:00:00Z`. DST tests cross the exact 2026 New York spring and fall transitions within one page session. The target-timezone offset must be recalculated on the first update after the UTC minute changes, so a target-zone DST transition applies at the transition instant; it must not be recalculated again within the same UTC minute. Day is `[06:00, 18:00)` in the target timezone.
+The browser's default timezone is UTC. The default fixed test time is `2026-01-01T12:00:00Z`. DST tests cross the exact 2026 New York spring and fall transitions within one page session across all four render paths (analog and digital, single and dashboard). The target-timezone offset must be recalculated on the first update after the UTC minute changes (including backward clock jumps), so a target-zone DST transition applies at the transition instant; it must not be recalculated again within the same UTC minute (verified via `Intl.DateTimeFormat.prototype.formatToParts` on both analog and digital dashboards). Day is `[06:00, 18:00)` in the target timezone, with all four boundaries (`05:59`, `06:00`, `17:59`, `18:00`) and live dawn/dusk transitions without reload verified across all four render paths.
+
+Background tabs pause clock and favicon timers while `document.hidden` is true and resume cleanly when visible, including resynchronizing the analog CSS smooth-sweep animation. Digital `seconds=hide` updates at exact minute boundaries in both single and dashboard modes, and toggling seconds mid-minute reschedules to the real next minute or second boundary.
 
 The offset matrix includes `America/St_Johns`, `Pacific/Kiritimati`, `Pacific/Pago_Pago`, `Asia/Kathmandu`, and the 30-minute `Australia/Lord_Howe` DST transition.
 
@@ -101,21 +104,30 @@ Each `tz` entry is normalized before validation: surrounding whitespace is remov
 ## Persisted-state contracts
 
 - Unknown fields in the shared settings object are preserved on every write.
-- Analog and digital page-specific fields do not overwrite one another.
+- Analog and digital page-specific fields do not overwrite one another, and reloaded settings are verified against both control state and rendered clock output.
 - `theme=transparent` is a URL/embed mode and is not restored as a top-level persistent theme.
 - Any URL query is a temporary override and must leave existing storage byte-for-byte unchanged.
+- Malformed JSON, wrong field types, and blocked `localStorage` operations (`getItem`, `setItem`, `removeItem`) fail silently without page errors and normalize cleanly on the next write.
+- Enabling `Save settings` pins the current theme so subsequent OS `prefers-color-scheme` changes do not override it.
 - Wake Lock desired intent is distinct from an active or pending sentinel. System release, a missing API, or a rejected request does not erase user intent.
-- At most one Wake Lock request may be active or pending.
+- At most one Wake Lock request may be active or pending: visibility changes while a request is in flight do not start duplicate requests, and a sentinel that resolves after the tab becomes hidden is released immediately while preserving user intent to reacquire when visible.
 
 ## Builder contracts
 
-Generated HTML contains exactly one parseable iframe. Every visible control must affect both the canonical URL and the live preview. Clipboard and open actions receive the exact generated value. Invalid dimensions are rejected; valid inclusive boundaries are accepted. Preview dimensions may be capped for the dialog but generated dimensions are not silently changed.
+Generated HTML contains exactly one parseable iframe. Every visible control must affect both the canonical URL and the live preview, including transparent preset and custom hex colors on both analog and digital embed builders (plus analog `secondcolor`). Rapid text and dimension edits coalesce via debounce, and closing a builder cancels pending debounce timers. Unchosen builder themes follow live system color-scheme changes while open until the user selects a theme explicitly. Clipboard and open actions receive the exact generated value, with clipboard buttons exposing `data-state` feedback and resetting prior feedback timers on repeated clicks. Dashboard quick-add suggestions hide once exhausted and return focus to the timezone input. Invalid dimensions are rejected; valid inclusive boundaries are accepted. Preview dimensions may be capped for the dialog but generated dimensions are not silently changed.
+
+## Accessibility contracts
+
+- Toolbar and menu switches are verified cross-browser on both clocks for Tab order, accessible role and name, `Space` activation, and visible focus indicators.
+- Modal dialogs enforce keyboard focus traps, `inert` backgrounds (including both analog and digital dashboards inside `<main>`), Help table-of-contents jump links without mutating `location.hash`, a backdrop drag-selection guard (`overlayMouseDownTarget`), and focus/preview restoration on close.
+- Narrow `320×256` reflow (including long dashboard timezone chips), forced colors, and both initial and dynamic `prefers-reduced-motion` changes (stopping/resuming burn-in shifts and clearing/restoring analog CSS smooth sweep) are verified explicitly.
+- Contrast contracts verify both clock tokens and modal `--ui-*` tokens in light and dark themes (run in Chromium, as the static CSS hex tokens do not vary by browser engine).
 
 ## Service worker and deployment
 
-Service-worker tests use a controlled document and browser-side `fetch()` because `page.request` bypasses the service worker. The cache contract keeps the current cache, deletes only older `clocksimulator-v*` caches, preserves unrelated origin caches without using them to satisfy app requests, and stores only successful runtime responses.
+Service-worker tests use a controlled document and browser-side `fetch()` because `page.request` bypasses the service worker. The cache contract keeps the current cache, deletes only older `clocksimulator-v*` caches, preserves unrelated origin caches without using them to satisfy app `fetch()` requests, trims runtime entries while keeping all precached assets, skips caching for non-GET (`HEAD`) and non-OK responses, and preserves query-string separation on non-navigate runtime cache hits. Offline navigation tests verify clock routes and fallbacks (including ensuring prefix-similar paths such as `/digitalized` fall back to `/` rather than `/digital/`) as well as legal pages and legacy aliases (`/privacy`, `/privacy/`, `/privacy.html`, `/TOS`, `/TOS/`, `/TOS.html`).
 
-Deployment tests copy the real `public/` directory and `wrangler.jsonc` into a temporary runtime directory, start exactly Wrangler 4.28.0 on a free port, and verify Cloudflare's actual HTML handling, redirects, headers, MIME types, and cross-origin iframe behavior. The ordinary SimpleHTTP fixture remains the fast DOM-test server and does not substitute for this suite.
+Deployment tests copy the real `public/` directory and `wrangler.jsonc` into a temporary runtime directory (with isolated `WRANGLER_LOG_PATH` for both version checks and server runs), start exactly Wrangler 4.28.0 on a free port, and verify Cloudflare's actual HTML handling, redirects, `public/_headers` rules (CSP, CORS, and `Cache-Control` for `/sw.js`, `/manifest.json`, PNG icons, and `og-image.png`), static asset MIME types (including `/robots.txt` and `/sitemap.xml`), and cross-origin iframe behavior. The ordinary SimpleHTTP fixture remains the fast DOM-test server and does not substitute for this suite.
 
 ## Manual release checks
 
