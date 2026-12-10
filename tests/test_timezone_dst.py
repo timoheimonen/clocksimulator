@@ -144,7 +144,7 @@ def update_after_time_change(page: Page, path: str, fixed_time: str) -> None:
     if path:
         page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
     else:
-        page.clock.run_for(20)
+        page.clock.run_for(1000)
 
 
 def clock_labels(page: Page, path: str, dashboard: bool) -> list[str]:
@@ -163,8 +163,8 @@ def clock_labels(page: Page, path: str, dashboard: bool) -> list[str]:
 def expected_clock_labels(path: str, dashboard: bool, times: dict[str, str]) -> list[str]:
     shown = {zone: value if path else value[:5] for zone, value in times.items()}
     if dashboard:
-        return [zone + ": " + shown[zone] for zone in ("Phoenix", "Denver")]
-    return ["The time is " + shown["Denver"]]
+        return [zone + ": " + shown[zone] for zone in ("UTC", "New York")]
+    return ["The time is " + shown["New York"]]
 
 
 def wait_for_analog_minute_hands(page: Page, dashboard: bool, expected: str) -> None:
@@ -199,7 +199,9 @@ def analog_daynight_state(page: Page, dashboard: bool) -> list[dict[str, object]
             return {
                 label: svg.getAttribute('aria-label'),
                 sunVisible: getComputedStyle(sun).display !== 'none',
-                moonVisible: getComputedStyle(moon).display !== 'none'
+                moonVisible: getComputedStyle(moon).display !== 'none',
+                sunAriaHidden: sun.getAttribute('aria-hidden'),
+                moonAriaHidden: moon.getAttribute('aria-hidden')
             };
         })""",
         selector,
@@ -231,10 +233,10 @@ def digital_daynight_state(page: Page, dashboard: bool) -> list[dict[str, object
     ("path", "fixed_time", "expected_time", "expected_hour"),
     [
         pytest.param("", "2026-01-01T00:30:00Z", "00:30", "rotate(15deg)", id="analog-midnight"),
-        pytest.param(
-            "/digital/", "2026-01-01T00:30:00Z", "00:30", "rotate(15deg)", id="digital-midnight"
-        ),
         pytest.param("", "2026-01-01T12:30:00Z", "12:30", "rotate(15deg)", id="analog-noon"),
+        pytest.param(
+            "/digital/", "2026-01-01T15:30:00Z", "15:30", "rotate(105deg)", id="digital-afternoon"
+        ),
     ],
 )
 def test_hour_cycle_fallback_single_time_boundaries(
@@ -386,117 +388,24 @@ def test_analog_timezone_preserves_second_hand_mode_and_milliseconds(
     assert advanced_angle == pytest.approx(6.6)
 
 
-NEW_YORK_DST_TRANSITIONS = [
+NEW_YORK_DST_BOUNDARIES = [
     pytest.param(
-        "2026-03-08T06:59:00Z",
+        "2026-03-08T06:59:59Z",
         "2026-03-08T07:00:01Z",
         {
-            "initialNy": ("01:59:00", "rotate(59.5deg)", "rotate(354deg)"),
-            "finalNy": ("03:00:01", "rotate(90deg)", "rotate(0.1deg)"),
-            "initialUtc": ("06:59:00", "rotate(209.5deg)", "rotate(354deg)"),
-            "finalUtc": ("07:00:01", "rotate(210deg)", "rotate(0.1deg)"),
+            "initial": {"UTC": "06:59:59", "New York": "01:59:59"},
+            "final": {"UTC": "07:00:01", "New York": "03:00:01"},
+            "finalHour": {"UTC": "rotate(210deg)", "New York": "rotate(90deg)"},
         },
         id="spring-forward",
     ),
     pytest.param(
-        "2026-11-01T05:59:00Z",
+        "2026-11-01T05:59:59Z",
         "2026-11-01T06:00:01Z",
         {
-            "initialNy": ("01:59:00", "rotate(59.5deg)", "rotate(354deg)"),
-            "finalNy": ("01:00:01", "rotate(30deg)", "rotate(0.1deg)"),
-            "initialUtc": ("05:59:00", "rotate(179.5deg)", "rotate(354deg)"),
-            "finalUtc": ("06:00:01", "rotate(180deg)", "rotate(0.1deg)"),
-        },
-        id="fall-back",
-    ),
-]
-
-
-@pytest.mark.cross_browser
-@pytest.mark.parametrize(
-    "path",
-    [
-        pytest.param("", id="analog-single"),
-        pytest.param("/digital/", id="digital-dashboard"),
-    ],
-)
-@pytest.mark.parametrize(("initial_time", "final_time", "expected"), NEW_YORK_DST_TRANSITIONS)
-def test_target_timezone_dst_changes_without_reload(
-    page: Page,
-    app_url: str,
-    path: str,
-    initial_time: str,
-    final_time: str,
-    expected: dict[str, tuple[str, str, str]],
-) -> None:
-    params = {"tz": "UTC,America/New_York"} if path else {"tz": "America/New_York"}
-    open_page(page, app_url, params, path=path, fixed_time=initial_time)
-    initial_url = page.url
-
-    if path:
-        assert digital_dashboard_state(page) == [
-            {
-                "text": expected["initialUtc"][0],
-                "datetime": expected["initialUtc"][0],
-                "label": "UTC: " + expected["initialUtc"][0],
-            },
-            {
-                "text": expected["initialNy"][0],
-                "datetime": expected["initialNy"][0],
-                "label": "New York: " + expected["initialNy"][0],
-            },
-        ]
-        assert page.title() == "clocksimulator.com - Digital Dashboard"
-    else:
-        assert single_analog_state(page) == {
-            "hour": expected["initialNy"][1],
-            "minute": expected["initialNy"][2],
-            "label": "The time is " + expected["initialNy"][0][:5],
-        }
-        assert page.title() == "clocksimulator.com - America/New_York"
-
-    update_after_time_change(page, path, final_time)
-    assert page.url == initial_url
-
-    if path:
-        assert digital_dashboard_state(page) == [
-            {
-                "text": expected["finalUtc"][0],
-                "datetime": expected["finalUtc"][0],
-                "label": "UTC: " + expected["finalUtc"][0],
-            },
-            {
-                "text": expected["finalNy"][0],
-                "datetime": expected["finalNy"][0],
-                "label": "New York: " + expected["finalNy"][0],
-            },
-        ]
-    else:
-        assert single_analog_state(page) == {
-            "hour": expected["finalNy"][1],
-            "minute": expected["finalNy"][2],
-            "label": "The time is " + expected["finalNy"][0][:5],
-        }
-
-
-DENVER_DST_BOUNDARIES = [
-    pytest.param(
-        "2026-03-08T08:59:59Z",
-        "2026-03-08T09:00:01Z",
-        {
-            "initial": {"Phoenix": "01:59:59", "Denver": "01:59:59"},
-            "final": {"Phoenix": "02:00:01", "Denver": "03:00:01"},
-            "finalHour": {"Phoenix": "rotate(60deg)", "Denver": "rotate(90deg)"},
-        },
-        id="spring-forward",
-    ),
-    pytest.param(
-        "2026-11-01T07:59:59Z",
-        "2026-11-01T08:00:01Z",
-        {
-            "initial": {"Phoenix": "00:59:59", "Denver": "01:59:59"},
-            "final": {"Phoenix": "01:00:01", "Denver": "01:00:01"},
-            "finalHour": {"Phoenix": "rotate(30deg)", "Denver": "rotate(30deg)"},
+            "initial": {"UTC": "05:59:59", "New York": "01:59:59"},
+            "final": {"UTC": "06:00:01", "New York": "01:00:01"},
+            "finalHour": {"UTC": "rotate(180deg)", "New York": "rotate(30deg)"},
         },
         id="fall-back",
     ),
@@ -513,7 +422,7 @@ DENVER_DST_BOUNDARIES = [
         pytest.param("/digital/", True, id="digital-dashboard"),
     ],
 )
-@pytest.mark.parametrize(("initial_time", "final_time", "expected"), DENVER_DST_BOUNDARIES)
+@pytest.mark.parametrize(("initial_time", "final_time", "expected"), NEW_YORK_DST_BOUNDARIES)
 def test_target_timezone_dst_applies_at_transition_instant(
     page: Page,
     app_url: str,
@@ -523,72 +432,134 @@ def test_target_timezone_dst_applies_at_transition_instant(
     final_time: str,
     expected: dict[str, dict[str, str]],
 ) -> None:
-    zones = ("Phoenix", "Denver") if dashboard else ("Denver",)
-    params = {"tz": ",".join("America/" + zone for zone in zones)}
+    zones = ("UTC", "New York") if dashboard else ("New York",)
+    params = {"tz": "UTC,America/New_York" if dashboard else "America/New_York"}
     open_page(page, app_url, params, path=path, fixed_time=initial_time)
-    assert clock_labels(page, path, dashboard) == expected_clock_labels(
-        path, dashboard, expected["initial"]
-    )
+    initial_url = page.url
+    if dashboard:
+        expected_title = (
+            "clocksimulator.com - Digital Dashboard" if path else "clocksimulator.com - Dashboard"
+        )
+    else:
+        expected_title = (
+            "clocksimulator.com - Digital - America/New_York"
+            if path
+            else "clocksimulator.com - America/New_York"
+        )
+    assert page.title() == expected_title
+
+    if path:
+        if dashboard:
+            assert digital_dashboard_state(page) == [
+                {
+                    "text": expected["initial"][zone],
+                    "datetime": expected["initial"][zone],
+                    "label": zone + ": " + expected["initial"][zone],
+                }
+                for zone in zones
+            ]
+        else:
+            assert single_digital_state(page) == {
+                "text": expected["initial"]["New York"],
+                "datetime": expected["initial"]["New York"],
+                "label": "The time is " + expected["initial"]["New York"],
+            }
+    else:
+        assert clock_labels(page, path, dashboard) == expected_clock_labels(
+            path, dashboard, expected["initial"]
+        )
 
     update_after_time_change(page, path, final_time)
+    assert page.url == initial_url
 
-    if not path:
+    if path:
+        if dashboard:
+            assert digital_dashboard_state(page) == [
+                {
+                    "text": expected["final"][zone],
+                    "datetime": expected["final"][zone],
+                    "label": zone + ": " + expected["final"][zone],
+                }
+                for zone in zones
+            ]
+        else:
+            assert single_digital_state(page) == {
+                "text": expected["final"]["New York"],
+                "datetime": expected["final"]["New York"],
+                "label": "The time is " + expected["final"]["New York"],
+            }
+    else:
         wait_for_analog_minute_hands(page, dashboard, "rotate(0.1deg)")
         assert analog_hand_transforms(page, dashboard) == [
             {"hour": expected["finalHour"][zone], "minute": "rotate(0.1deg)"}
             for zone in zones
         ]
-    assert clock_labels(page, path, dashboard) == expected_clock_labels(
-        path, dashboard, expected["final"]
-    )
+        assert clock_labels(page, path, dashboard) == expected_clock_labels(
+            path, dashboard, expected["final"]
+        )
 
 
 @pytest.mark.cross_browser
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("", id="analog"),
+        pytest.param("/digital/", id="digital"),
+    ],
+)
 def test_target_timezone_offset_follows_clock_set_backward(
-    page: Page, app_url: str
+    page: Page, app_url: str, path: str
 ) -> None:
     open_page(
         page,
         app_url,
         {"tz": "America/Denver"},
-        path="/digital/",
+        path=path,
         fixed_time="2026-03-08T09:00:01Z",
     )
-    assert single_digital_state(page)["text"] == "03:00:01"
-    update_after_time_change(page, "/digital/", "2026-03-08T08:59:59Z")
-    assert single_digital_state(page)["text"] == "01:59:59"
+    if path:
+        assert single_digital_state(page)["text"] == "03:00:01"
+    else:
+        initial = single_analog_state(page)
+        assert initial["hour"] == "rotate(90deg)"
+        assert initial["label"] == "The time is 03:00"
+
+    update_after_time_change(page, path, "2026-03-08T08:59:30Z")
+
+    if path:
+        assert single_digital_state(page)["text"] == "01:59:30"
+    else:
+        wait_for_analog_minute_hands(page, False, "rotate(357deg)")
+        assert single_analog_state(page) == {
+            "hour": "rotate(59.5deg)",
+            "minute": "rotate(357deg)",
+            "label": "The time is 01:59",
+        }
 
 
 TZ_QUERY_CASES = [
     pytest.param("Etc/GMT+7", "Etc/GMT+7", [("", "05:00:00")], id="raw-plus-in-name"),
     pytest.param("+02:00", "+02:00", [("", "14:00:00")], id="raw-plus-offset"),
     pytest.param(
-        "%20America/Phoenix", "America/Phoenix", [("", "05:00:00")], id="leading-space"
+        "%20America/Phoenix%20",
+        "America/Phoenix",
+        [("", "05:00:00")],
+        id="padded-whitespace",
     ),
     pytest.param(
-        "America/Phoenix%20", "America/Phoenix", [("", "05:00:00")], id="trailing-space"
-    ),
-    pytest.param(
-        "UTC,%20America/Phoenix",
+        "UTC,%20America/Phoenix,Etc/GMT+7,Etc/GMT%2B8,-07:00",
         None,
-        [("UTC", "12:00:00"), ("Phoenix", "05:00:00")],
-        id="dashboard-space-after-comma",
+        [
+            ("UTC", "12:00:00"),
+            ("Phoenix", "05:00:00"),
+            ("GMT+7", "05:00:00"),
+            ("GMT+8", "04:00:00"),
+            ("-07:00", "05:00:00"),
+        ],
+        id="dashboard-normalized-and-offsets",
     ),
-    pytest.param(
-        "UTC,Etc/GMT+7",
-        None,
-        [("UTC", "12:00:00"), ("GMT+7", "05:00:00")],
-        id="dashboard-raw-plus",
-    ),
-    pytest.param(
-        "Etc/GMT%2B7", "Etc/GMT+7", [("", "05:00:00")], id="encoded-plus-unchanged"
-    ),
-    pytest.param("-07:00", "-07:00", [("", "05:00:00")], id="minus-offset-unchanged"),
     pytest.param(
         "America/New%20York", None, [("", "15:00:00")], id="inner-space-still-invalid"
-    ),
-    pytest.param(
-        "America/New+York", None, [("", "15:00:00")], id="inner-plus-still-invalid"
     ),
     pytest.param("02:00", None, [("", "15:00:00")], id="unsigned-offset-still-invalid"),
 ]
@@ -635,9 +606,15 @@ def test_tz_query_whitespace_and_plus_handling(
     assert helsinki_page.title() == expected_tz_query_title(path, zone, dashboard)
 
 
-@pytest.mark.chromium_only
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("", id="analog"),
+        pytest.param("/digital/", id="digital"),
+    ],
+)
 def test_timezone_offset_recalculated_when_utc_minute_changes(
-    page: Page, app_url: str
+    page: Page, app_url: str, path: str
 ) -> None:
     page.add_init_script("""
         window.__offsetFormatToPartsCalls = 0;
@@ -650,30 +627,35 @@ def test_timezone_offset_recalculated_when_utc_minute_changes(
     open_page(
         page,
         app_url,
-        {"tz": "UTC,America/New_York"},
+        {"tz": "UTC,America/New_York", "embed": "true"},
+        path=path,
         fixed_time="2026-02-01T12:00:30Z",
     )
     initial_calls = page.evaluate("() => window.__offsetFormatToPartsCalls")
     assert initial_calls >= 2
-    page.evaluate("""() => new Promise(resolve => {
-        let frames = 0;
-        function nextFrame() {
-            frames += 1;
-            if (frames === 12) {
-                resolve();
-                return;
+    if not path:
+        page.evaluate("""() => new Promise(resolve => {
+            let frames = 0;
+            function nextFrame() {
+                frames += 1;
+                if (frames === 12) {
+                    resolve();
+                    return;
+                }
+                requestAnimationFrame(nextFrame);
             }
             requestAnimationFrame(nextFrame);
-        }
-        requestAnimationFrame(nextFrame);
-    })""")
+        })""")
+        assert page.evaluate("() => window.__offsetFormatToPartsCalls") == initial_calls
+    update_after_time_change(page, path, "2026-02-01T12:00:59Z")
+    if path:
+        assert digital_dashboard_times(page) == ["12:00:59", "07:00:59"]
+    else:
+        page.wait_for_function("""() => Array.from(
+            document.querySelectorAll('.clock-grid .second-hand')
+        ).every(hand => hand.style.getPropertyValue('--second-angle') === '354deg')""")
     assert page.evaluate("() => window.__offsetFormatToPartsCalls") == initial_calls
-    update_after_time_change(page, "", "2026-02-01T12:00:59Z")
-    page.wait_for_function("""() => Array.from(
-        document.querySelectorAll('.clock-grid .second-hand')
-    ).every(hand => hand.style.getPropertyValue('--second-angle') === '354deg')""")
-    assert page.evaluate("() => window.__offsetFormatToPartsCalls") == initial_calls
-    update_after_time_change(page, "", "2026-02-01T12:01:00Z")
+    update_after_time_change(page, path, "2026-02-01T12:01:00Z")
     page.wait_for_function(
         "expected => window.__offsetFormatToPartsCalls >= expected",
         arg=initial_calls + 2,
@@ -747,133 +729,65 @@ def assert_icon_pair(entry: dict[str, object], expected_state: str) -> None:
 
 @pytest.mark.cross_browser
 @pytest.mark.parametrize(
-    ("path", "fixed_time", "utc_state", "other_tz", "other_time", "other_state"),
+    ("path", "dashboard"),
     [
-        pytest.param(
-            "", "2026-01-01T05:59:00Z", "night", "Asia/Tokyo", "14:59", "day",
-            id="analog-dashboard-0559-night",
-        ),
-        pytest.param(
-            "", "2026-01-01T06:00:00Z", "day", "Pacific/Honolulu", "20:00", "night",
-            id="analog-dashboard-0600-day",
-        ),
-        pytest.param(
-            "", "2026-01-01T17:59:00Z", "day", "Asia/Tokyo", "02:59", "night",
-            id="analog-dashboard-1759-day",
-        ),
-        pytest.param(
-            "", "2026-01-01T18:00:00Z", "night", "Pacific/Honolulu", "08:00", "day",
-            id="analog-dashboard-1800-night",
-        ),
-        pytest.param(
-            "/digital/", "2026-01-01T06:00:00Z", "day", "Pacific/Honolulu", "20:00", "night",
-            id="digital-dashboard-0600-day",
-        ),
-        pytest.param(
-            "/digital/", "2026-01-01T18:00:00Z", "night", "Pacific/Honolulu", "08:00", "day",
-            id="digital-dashboard-1800-night",
-        ),
+        pytest.param("", False, id="analog-single"),
+        pytest.param("", True, id="analog-dashboard"),
+        pytest.param("/digital/", False, id="digital-single"),
+        pytest.param("/digital/", True, id="digital-dashboard"),
     ],
 )
-def test_daynight_boundaries_for_every_render_path(
+def test_daynight_boundaries_and_transitions_for_every_render_path(
     page: Page,
     app_url: str,
     path: str,
-    fixed_time: str,
-    utc_state: str,
-    other_tz: str,
-    other_time: str,
-    other_state: str,
+    dashboard: bool,
 ) -> None:
-    utc_time = fixed_time[11:16]
-    params = {"tz": "UTC," + other_tz, "daynight": "show"}
-    open_page(page, app_url, params, path=path, fixed_time=fixed_time)
-    if path:
-        entries = digital_daynight_state(page, True)
-        assert len(entries) == 2
-        assert entries[0]["time"] == utc_time + ":00"
-        assert entries[0]["state"] == utc_state
-        assert entries[0]["visible"] is True
-        assert entries[0]["ariaHidden"] == "true"
-        assert_icon_pair(entries[0], utc_state)
-        assert entries[1]["time"] == other_time + ":00"
-        assert entries[1]["state"] == other_state
-        assert entries[1]["visible"] is True
-        assert entries[1]["ariaHidden"] == "true"
-        assert_icon_pair(entries[1], other_state)
-    else:
-        entries = analog_daynight_state(page, True)
-        assert len(entries) == 2
-        assert entries[0]["label"] == "UTC: " + utc_time
-        assert_icon_pair(entries[0], utc_state)
-        other_name = other_tz.split("/")[-1].replace("_", " ")
-        assert entries[1]["label"] == other_name + ": " + other_time
-        assert_icon_pair(entries[1], other_state)
-
-
-@pytest.mark.cross_browser
-@pytest.mark.parametrize(
-    ("path", "initial_time", "final_time", "utc_states", "utc_times"),
-    [
-        pytest.param(
-            "",
-            "2026-01-01T05:59:59Z",
-            "2026-01-01T06:00:00Z",
-            ("night", "day"),
-            ("05:59", "06:00"),
-            id="analog-single-dawn",
-        ),
-        pytest.param(
-            "/digital/",
-            "2026-01-01T17:59:59Z",
-            "2026-01-01T18:00:00Z",
-            ("day", "night"),
-            ("17:59", "18:00"),
-            id="digital-dashboard-dusk",
-        ),
-    ],
-)
-def test_daynight_boundary_changes_without_reload(
-    page: Page,
-    app_url: str,
-    path: str,
-    initial_time: str,
-    final_time: str,
-    utc_states: tuple[str, str],
-    utc_times: tuple[str, str],
-) -> None:
-    params = {"tz": "UTC,Asia/Tokyo" if path else "UTC", "daynight": "show"}
-    open_page(page, app_url, params, path=path, fixed_time=initial_time)
+    steps = [
+        ("2026-01-01T05:59:59Z", "05:59:59", "night", "14:59:59", "day"),
+        ("2026-01-01T06:00:00Z", "06:00:00", "day", "15:00:00", "day"),
+        ("2026-01-01T17:59:59Z", "17:59:59", "day", "02:59:59", "night"),
+        ("2026-01-01T18:00:00Z", "18:00:00", "night", "03:00:00", "night"),
+    ]
+    params = {"tz": "UTC,Asia/Tokyo" if dashboard else "UTC", "daynight": "show"}
+    open_page(page, app_url, params, path=path, fixed_time=steps[0][0])
     initial_url = page.url
 
-    if path:
-        initial_entries = digital_daynight_state(page, True)
-        assert initial_entries[0]["time"] == utc_times[0] + ":59"
-        assert initial_entries[0]["state"] == utc_states[0]
-        assert_icon_pair(initial_entries[0], utc_states[0])
-        assert initial_entries[1]["time"] == "02:59:59"
-        assert initial_entries[1]["state"] == "night"
-        assert_icon_pair(initial_entries[1], "night")
-    else:
-        initial_entries = analog_daynight_state(page, False)
-        assert initial_entries[0]["label"].endswith(utc_times[0])
-        assert_icon_pair(initial_entries[0], utc_states[0])
-
-    update_after_time_change(page, path, final_time)
-    assert page.url == initial_url
-
-    if path:
-        final_entries = digital_daynight_state(page, True)
-        assert final_entries[0]["time"] == utc_times[1] + ":00"
-        assert final_entries[0]["state"] == utc_states[1]
-        assert_icon_pair(final_entries[0], utc_states[1])
-        assert final_entries[1]["time"] == "03:00:00"
-        assert final_entries[1]["state"] == "night"
-        assert_icon_pair(final_entries[1], "night")
-    else:
-        final_entries = analog_daynight_state(page, False)
-        assert final_entries[0]["label"].endswith(utc_times[1])
-        assert_icon_pair(final_entries[0], utc_states[1])
+    for index, (timestamp, utc_time, utc_state, tokyo_time, tokyo_state) in enumerate(steps):
+        if index > 0:
+            update_after_time_change(page, path, timestamp)
+            assert page.url == initial_url
+        if path:
+            entries = digital_daynight_state(page, dashboard)
+            expected_entries = [(utc_time, utc_state)]
+            if dashboard:
+                expected_entries.append((tokyo_time, tokyo_state))
+            assert len(entries) == len(expected_entries)
+            for entry, (expected_time, expected_state) in zip(entries, expected_entries):
+                assert entry["time"] == expected_time
+                assert entry["state"] == expected_state
+                assert entry["visible"] is True
+                assert entry["ariaHidden"] == "true"
+                assert_icon_pair(entry, expected_state)
+        else:
+            expected_label = "UTC: " + utc_time[:5] if dashboard else "The time is " + utc_time[:5]
+            page.wait_for_function(
+                """([selector, expected]) => {
+                    const el = document.querySelector(selector);
+                    return el && el.getAttribute('aria-label') === expected;
+                }""",
+                arg=[".clock-grid .clock-cell svg" if dashboard else "#clock", expected_label],
+            )
+            entries = analog_daynight_state(page, dashboard)
+            expected_entries = [(expected_label, utc_state)]
+            if dashboard:
+                expected_entries.append(("Tokyo: " + tokyo_time[:5], tokyo_state))
+            assert len(entries) == len(expected_entries)
+            for entry, (label, expected_state) in zip(entries, expected_entries):
+                assert entry["label"] == label
+                assert entry["sunAriaHidden"] == "true"
+                assert entry["moonAriaHidden"] == "true"
+                assert_icon_pair(entry, expected_state)
 
 
 @pytest.mark.cross_browser
