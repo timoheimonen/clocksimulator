@@ -269,3 +269,34 @@ def test_clock_pages_remain_standalone_and_legal_pages_list_open_source_files() 
             assert expected_entry in html, (
                 f"{legal_path.relative_to(REPOSITORY_ROOT)} must reference {expected_entry}"
             )
+
+
+def test_legal_pages_cross_links_cloudflare_and_sitemap_dates() -> None:
+    privacy_html = (PUBLIC_ROOT / "privacy.html").read_text(encoding="utf-8")
+    tos_html = (PUBLIC_ROOT / "TOS.html").read_text(encoding="utf-8")
+
+    for name, html in (("public/privacy.html", privacy_html), ("public/TOS.html", tos_html)):
+        assert 'href="/"' in html, f"{name} must use a relative home link"
+        assert "https://www.cloudflare.com/privacypolicy/" in html, (
+            f"{name} must link to Cloudflare's privacy policy"
+        )
+
+    assert 'href="/TOS"' in privacy_html, "public/privacy.html must link to /TOS"
+    assert 'href="/privacy"' in tos_html, "public/TOS.html must link to /privacy"
+
+    privacy_date_match = re.search(r"Effective date:\s*(\d{4}-\d{2}-\d{2})", privacy_html)
+    tos_date_match = re.search(r"Effective date:\s*(\d{4}-\d{2}-\d{2})", tos_html)
+    assert privacy_date_match is not None, "public/privacy.html must declare an effective date"
+    assert tos_date_match is not None, "public/TOS.html must declare an effective date"
+
+    root = ET.parse(PUBLIC_ROOT / "sitemap.xml").getroot()
+    sitemap_lastmod: dict[str, str] = {}
+    for url_element in root.findall("sitemap:url", {"sitemap": SITEMAP_NAMESPACE}):
+        loc = url_element.findtext("sitemap:loc", default="", namespaces={"sitemap": SITEMAP_NAMESPACE}).strip()
+        lastmod = url_element.findtext("sitemap:lastmod", default="", namespaces={"sitemap": SITEMAP_NAMESPACE}).strip()
+        if loc:
+            sitemap_lastmod[loc] = lastmod
+
+    assert sitemap_lastmod.get(SITE_ORIGIN + "/privacy") == privacy_date_match.group(1)
+    assert sitemap_lastmod.get(SITE_ORIGIN + "/TOS") == tos_date_match.group(1)
+

@@ -33,12 +33,32 @@ SOFTWARE.
   <link rel="canonical" href="https://clocksimulator.com/TOS">
   <style>
     :root {
+      color-scheme: dark light;
       --bg: #000000;
       --fg: rgba(255, 255, 255, 0.92);
       --muted: rgba(255, 255, 255, 0.7);
       --link: rgba(255, 255, 255, 0.92);
+      --link-underline: rgba(255, 255, 255, 0.45);
+      --border: rgba(255, 255, 255, 0.12);
+      --code-bg: rgba(255, 255, 255, 0.1);
+      --code-fg: rgba(255, 255, 255, 0.95);
+      --focus: #ffffff;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
       --sans: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #ffffff;
+        --fg: rgba(0, 0, 0, 0.88);
+        --muted: rgba(0, 0, 0, 0.64);
+        --link: rgba(0, 0, 0, 0.92);
+        --link-underline: rgba(0, 0, 0, 0.35);
+        --border: rgba(0, 0, 0, 0.12);
+        --code-bg: rgba(0, 0, 0, 0.06);
+        --code-fg: rgba(0, 0, 0, 0.92);
+        --focus: #000000;
+      }
     }
 
     html,
@@ -80,7 +100,7 @@ SOFTWARE.
     section {
       padding: 24px 0;
       margin: 0;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      border-bottom: 1px solid var(--border);
     }
 
     section:last-child {
@@ -112,16 +132,22 @@ SOFTWARE.
       color: var(--link);
       text-decoration: underline;
       text-underline-offset: 2px;
-      text-decoration-color: rgba(128, 128, 128, 0.55);
+      text-decoration-color: var(--link-underline);
+    }
+
+    a:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 3px;
+      border-radius: 2px;
     }
 
     code {
       font-family: var(--mono);
       font-size: 0.95em;
-      background: rgba(255, 255, 255, 0.1);
+      background: var(--code-bg);
       padding: 2px 6px;
       border-radius: 4px;
-      color: rgba(255, 255, 255, 0.95);
+      color: var(--code-fg);
     }
 
     .home {
@@ -134,16 +160,17 @@ SOFTWARE.
   <main>
     <header>
       <h1>Terms of Service</h1>
-      <div class="meta">Effective date: 2026-12-06</div>
+      <div class="meta">Effective date: 2026-12-12</div>
     </header>
 
     <div class="home">
-      <a href="https://clocksimulator.com/">← Back to clocksimulator.com</a>
+      <a href="/">← Back to clocksimulator.com</a>
     </div>
 
     <section>
-      <p>clocksimulator.com is a free, minimalist analog and digital clock website. By using this site you agree to
-        these terms. If you do not agree, please stop using the site.</p>
+      <p>clocksimulator.com is a free, minimalist analog and digital clock website operated by Timo Heimonen, based in
+        Finland ("we", "us"). These terms govern your use of the hosted website at clocksimulator.com. By using this
+        site you agree to these terms. If you do not agree, please stop using the site.</p>
     </section>
 
     <section>
@@ -154,54 +181,69 @@ SOFTWARE.
     </section>
 
     <section>
-      <h2>Permitted use</h2>
-      <p>You may use clocksimulator.com for personal or commercial purposes, including embedding the clock in websites
-        and applications. The underlying source code is released under the <a
+      <h2>Permitted use and open-source license</h2>
+      <p>You may use the hosted clocksimulator.com website for personal or commercial purposes, including embedding the
+        clock in websites and applications via iframe, subject to these terms.</p>
+      <p>The underlying source code is released separately under the <a
           href="https://github.com/timoheimonen/clocksimulator/blob/main/LICENSE" target="_blank" rel="noopener">MIT
-          License</a>, which grants broad rights to use, copy, modify, and distribute.</p>
-      <p>You may not use the service in any way that:</p>
+          License</a>, which governs copying, modifying, self-hosting, and distributing the code.</p>
+      <p>You may not use the hosted service in any way that:</p>
       <ul>
         <li>Violates applicable laws or regulations.</li>
-        <li>Attempts to disrupt, overload, or interfere with the site's infrastructure.</li>
+        <li>Attempts to disrupt, overload, scrape abusively, or interfere with the site’s infrastructure.</li>
         <li>Misrepresents the origin of the service or impersonates clocksimulator.com.</li>
       </ul>
     </section>
 
     <section>
-      <h2>No warranty</h2>
+      <h2>Availability, changes, and suspension</h2>
+      <p>We may modify, suspend, or discontinue any part of the hosted service (including URL parameters or embed
+        functionality) at any time without prior notice. We also reserve the right to restrict, rate-limit, or block
+        access or embeds that overload or abuse the service.</p>
+    </section>
+
+    <section>
+      <h2>No warranty and time accuracy</h2>
       <p>The service is provided <strong>"as is"</strong> and <strong>"as available"</strong> without warranty of any
         kind, express or implied, including but not limited to warranties of merchantability, fitness for a particular
         purpose, accuracy, or non-infringement. We do not guarantee that the site will be available at any specific time
         or free from errors.</p>
+      <p>Displayed times and daylight saving time rules depend entirely on your device’s system clock and your browser
+        or operating system’s timezone database. Do not rely on clocksimulator.com for safety-critical, medical,
+        aviation, legal, financial, or other time-critical purposes.</p>
     </section>
 
     <section>
       <h2>Limitation of liability</h2>
       <p>To the maximum extent permitted by applicable law, Timo Heimonen and any contributors shall not be liable for
         any direct, indirect, incidental, special, consequential, or exemplary damages arising from your use of — or
-        inability to use — this service, even if advised of the possibility of such damages.</p>
+        inability to use — this service, even if advised of the possibility of such damages. Nothing in these terms
+        excludes or limits liability that cannot be excluded under mandatory applicable law (such as liability for
+        intent, gross negligence, or mandatory consumer protection rights).</p>
     </section>
 
     <section>
-      <h2>Third-party hosting</h2>
-      <p>The site is served through Cloudflare. Cloudflare may process standard edge request data (such as IP address,
-        user-agent, request path, and timestamps) as part of delivering and protecting the service. This is outside our
-        direct control. For more information, see <a href="https://www.cloudflare.com/privacypolicy/" target="_blank"
-          rel="noopener">Cloudflare's privacy policy</a>.</p>
+      <h2>Third-party hosting and external links</h2>
+      <p>The site is hosted and served through Cloudflare. Cloudflare may process standard edge request data (such as IP
+        address, user-agent, request path, referrer, and timestamps) as part of delivering and protecting the service.
+        This is outside our direct control. For more information, see <a href="https://www.cloudflare.com/privacypolicy/"
+          target="_blank" rel="noopener">Cloudflare’s privacy policy</a>.</p>
+      <p>The site may contain links to third-party websites (such as GitHub, Website Carbon, and Wikipedia). We do not
+        control and are not responsible for the content, availability, or practices of external sites.</p>
     </section>
 
     <section>
       <h2>Privacy</h2>
       <p>Our data practices are described in the <a href="/privacy">Privacy Policy</a>. In short: no ads, no
-        analytics, no personal data collected by us.</p>
+        analytics, no cookies, and no personal data collected by the app itself.</p>
     </section>
 
     <section>
       <h2>Open source</h2>
       <p>The complete source code for this project is publicly available and can be independently verified:</p>
       <ul>
-        <li><code>public/index.html</code> — analog UI, clock logic, and local storage usage</li>
-        <li><code>public/digital/index.html</code> — digital UI, clock logic, and local storage usage</li>
+        <li><code>public/index.html</code> — analog UI, clock logic, and Local Storage usage</li>
+        <li><code>public/digital/index.html</code> — digital UI, clock logic, and Local Storage usage</li>
         <li><code>public/sw.js</code> — service worker and caching</li>
       </ul>
       <p>Repository: <a href="https://github.com/timoheimonen/clocksimulator" target="_blank"
@@ -215,10 +257,19 @@ SOFTWARE.
     </section>
 
     <section>
+      <h2>Governing law and severability</h2>
+      <p>These terms are governed by the laws of Finland, without regard to conflict-of-law principles. If you are a
+        consumer residing in the EU/EEA, nothing in these terms deprives you of mandatory consumer protection rights
+        under the law of your country of residence.</p>
+      <p>If any provision of these terms is found to be invalid or unenforceable, the remaining provisions remain in
+        full force and effect.</p>
+    </section>
+
+    <section>
       <h2>Contact</h2>
       <p>Questions about these terms:</p>
       <ul>
-        <li>Timo Heimonen — <a href="mailto:timo.heimonen@proton.me">timo.heimonen@proton.me</a></li>
+        <li>Timo Heimonen (Finland) — <a href="mailto:timo.heimonen@proton.me">timo.heimonen@proton.me</a></li>
       </ul>
     </section>
   </main>
