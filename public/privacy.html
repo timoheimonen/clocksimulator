@@ -29,16 +29,36 @@ SOFTWARE.
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Privacy Policy - clocksimulator.com</title>
   <meta name="description"
-    content="Privacy policy for clocksimulator.com: no ads, no analytics, optional local settings storage only.">
+    content="Privacy policy for clocksimulator.com: no ads, no analytics, no cookies, optional local settings storage only.">
   <link rel="canonical" href="https://clocksimulator.com/privacy">
   <style>
     :root {
+      color-scheme: dark light;
       --bg: #000000;
       --fg: rgba(255, 255, 255, 0.92);
       --muted: rgba(255, 255, 255, 0.7);
       --link: rgba(255, 255, 255, 0.92);
+      --link-underline: rgba(255, 255, 255, 0.45);
+      --border: rgba(255, 255, 255, 0.12);
+      --code-bg: rgba(255, 255, 255, 0.1);
+      --code-fg: rgba(255, 255, 255, 0.95);
+      --focus: #ffffff;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
       --sans: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #ffffff;
+        --fg: rgba(0, 0, 0, 0.88);
+        --muted: rgba(0, 0, 0, 0.64);
+        --link: rgba(0, 0, 0, 0.92);
+        --link-underline: rgba(0, 0, 0, 0.35);
+        --border: rgba(0, 0, 0, 0.12);
+        --code-bg: rgba(0, 0, 0, 0.06);
+        --code-fg: rgba(0, 0, 0, 0.92);
+        --focus: #000000;
+      }
     }
 
     html,
@@ -80,7 +100,7 @@ SOFTWARE.
     section {
       padding: 24px 0;
       margin: 0;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      border-bottom: 1px solid var(--border);
     }
 
     section:last-child {
@@ -112,16 +132,22 @@ SOFTWARE.
       color: var(--link);
       text-decoration: underline;
       text-underline-offset: 2px;
-      text-decoration-color: rgba(128, 128, 128, 0.55);
+      text-decoration-color: var(--link-underline);
+    }
+
+    a:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 3px;
+      border-radius: 2px;
     }
 
     code {
       font-family: var(--mono);
       font-size: 0.95em;
-      background: rgba(255, 255, 255, 0.1);
+      background: var(--code-bg);
       padding: 2px 6px;
       border-radius: 4px;
-      color: rgba(255, 255, 255, 0.95);
+      color: var(--code-fg);
     }
 
     .home {
@@ -134,28 +160,29 @@ SOFTWARE.
   <main>
     <header>
       <h1>Privacy Policy</h1>
-      <div class="meta">Effective date: 2026-02-27</div>
+      <div class="meta">Effective date: 2026-12-12</div>
     </header>
 
     <div class="home">
-      <a href="https://clocksimulator.com/">← Back to clocksimulator.com</a>
+      <a href="/">← Back to clocksimulator.com</a>
     </div>
 
     <section>
-      <p>clocksimulator.com is a minimalist clock website. <strong>We do not run ads, we do not use analytics, and we do not
+      <p>clocksimulator.com is a minimalist analog and digital clock website operated by Timo Heimonen, based in
+        Finland ("we", "us"). <strong>We do not run ads, we do not use analytics, we do not set cookies, and we do not
           sell personal data.</strong></p>
     </section>
 
     <section>
       <h2>Summary</h2>
       <ul>
-        <li><strong>No trackers / analytics</strong>: We do not use third-party analytics scripts, tracking pixels, or
+        <li><strong>No trackers or analytics</strong>: We do not use third-party analytics scripts, tracking pixels, or
           advertising beacons.</li>
+        <li><strong>No cookies</strong>: The clocksimulator.com application does not set cookies.</li>
         <li><strong>No accounts</strong>: There is no login and no user profile.</li>
         <li><strong>Optional local storage</strong>: If you choose to enable <strong>Save settings</strong>, your
-          preferences can be stored locally in your browser.</li>
-        <li><strong>Offline/PWA support</strong>: A service worker may cache a small set of static assets for offline
-          use.</li>
+          preferences are stored locally in your browser.</li>
+        <li><strong>Offline/PWA support</strong>: A service worker may cache static site files for offline use.</li>
       </ul>
     </section>
 
@@ -163,13 +190,16 @@ SOFTWARE.
       <h2>What information we collect</h2>
       <p><strong>We do not intentionally collect personal information</strong> (such as your name, email address, or
         precise location) through the clocksimulator.com app itself.</p>
+      <p>The clocksimulator.com app does not set cookies. In limited security situations (such as automated abuse or
+        bot mitigation), our hosting provider Cloudflare may set a strictly necessary security cookie under its own
+        privacy policy.</p>
     </section>
 
     <section>
       <h2>Local device storage (optional)</h2>
       <p>The app includes an opt-in toggle <strong>Save settings</strong>, available from the <strong>MENU</strong>
-        button. If you enable it, the site
-        stores your preferences <strong>locally in your browser</strong> using Local Storage under this key:</p>
+        button. If you enable it, the site stores your preferences <strong>locally in your browser</strong> using Local
+        Storage under this key:</p>
       <ul>
         <li><code>clocksimulator-user-settings</code></li>
       </ul>
@@ -180,6 +210,8 @@ SOFTWARE.
         <li><code>secondModeTick</code> (<code>true</code> or <code>false</code>)</li>
         <li><code>digitalShowSeconds</code> (<code>true</code> or <code>false</code>)</li>
       </ul>
+      <p>This data stays on your device until you turn off <strong>Save settings</strong> or clear site data in your
+        browser.</p>
       <p><strong>Opting out / removing saved settings</strong></p>
       <ul>
         <li>Turn off <strong>Save settings</strong> to remove the saved item from Local Storage.</li>
@@ -187,45 +219,87 @@ SOFTWARE.
       </ul>
       <p><strong>When URL parameters are active</strong></p>
       <p>When you use URL parameters (for example <code>?tz=...</code> or <code>?embed=true</code>), the <strong>Save
-          settings</strong> toggle is disabled and the site will not load settings from Local Storage. This helps keep
-        embeds and parameterized URLs predictable.</p>
+          settings</strong> toggle is disabled (and the menu is hidden in embed mode), and the site will not load
+        settings from Local Storage. This helps keep embeds and parameterized URLs predictable.</p>
     </section>
 
     <section>
       <h2>Service worker / offline cache (PWA)</h2>
-      <p>If your browser supports it, the site registers a service worker for offline/PWA behavior. The service worker
-        uses the browser’s Cache Storage to cache a small set of static assets (such as <code>/</code>,
-        <code>manifest.json</code>, and icons) and may cache fetched assets to improve offline use and load speed.
+      <p>Outside embed mode, if your browser supports it, the site registers a service worker for offline/PWA behavior.
+        The service worker uses the browser’s Cache Storage to cache static site assets (<code>/</code>,
+        <code>/digital/</code>, <code>/privacy</code>, <code>/TOS</code>, <code>manifest.json</code>, and icons) and
+        may cache same-origin fetched assets to improve offline use and load speed.
       </p>
-      <p>This cache contains <strong>site files</strong>, not your personal content.</p>
+      <p>This cache contains <strong>site files</strong>, not your personal content, and remains on your device until
+        replaced on update or cleared in your browser settings.</p>
     </section>
 
     <section>
-      <h2>Hosting/provider logs</h2>
-      <p>Like most websites, clocksimulator.com is served through a hosting provider (for example Cloudflare). The provider
-        may process <strong>standard server/edge request data</strong> (such as IP address, user-agent, request path,
-        timestamps, and similar operational metadata) in order to deliver the site, protect it from abuse, and operate
-        the service.</p>
-      <p>We do not add trackers on top of that, and we do not use these logs for advertising or selling data.</p>
+      <h2>Hosting and edge request data</h2>
+      <p>clocksimulator.com is hosted and served through Cloudflare. To deliver the site (including when embedded in
+        third-party websites), prevent abuse, and maintain availability, Cloudflare may process <strong>standard edge
+          request metadata</strong> such as IP address, user-agent, request path, referrer, and timestamps.</p>
+      <p>We do not enable application analytics or request logging on top of this, and we do not use infrastructure
+        metadata for advertising or selling data. Because Cloudflare operates a global network, edge request data may
+        be processed outside the EU/EEA under Cloudflare’s data transfer safeguards and retention practices. For
+        details, see <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">Cloudflare’s
+          privacy policy</a>.</p>
+    </section>
+
+    <section>
+      <h2>Email inquiries</h2>
+      <p>If you contact us by email, we process your email address and the contents of your message solely to respond
+        to your inquiry. We do not share your email with third parties for marketing, and we delete correspondence once
+        it is no longer needed.</p>
+    </section>
+
+    <section>
+      <h2>Legal basis and your rights (EU/EEA &amp; GDPR)</h2>
+      <p>Timo Heimonen (Finland) acts as the data controller for clocksimulator.com. Where any personal data is
+        processed under the GDPR, the legal basis is our <strong>legitimate interest</strong> (Article 6(1)(f) GDPR) in
+        delivering and securing the website via Cloudflare and responding to voluntary email inquiries. Optional Local
+        Storage preferences are stored only at your explicit request when you enable <strong>Save settings</strong>.</p>
+      <p>Under the GDPR, you have the right to request access to, correction of, or deletion of personal data we hold
+        about you, to restrict or object to processing, and to lodge a complaint with a data protection supervisory
+        authority — in Finland, the <a href="https://tietosuoja.fi/en" target="_blank" rel="noopener">Office of the Data
+          Protection Ombudsman</a>, or your local EU/EEA authority. Because the site itself stores no personal data on
+        our servers, these requests apply primarily to any email correspondence you have sent us.</p>
+    </section>
+
+    <section>
+      <h2>External links</h2>
+      <p>clocksimulator.com includes links to third-party websites (such as GitHub, Website Carbon, Wikipedia, and
+        Cloudflare). Those sites operate independently and are governed by their own privacy policies.</p>
+    </section>
+
+    <section>
+      <h2>Terms of Service</h2>
+      <p>Your use of the hosted website is also governed by our <a href="/TOS">Terms of Service</a>.</p>
     </section>
 
     <section>
       <h2>Open source verification</h2>
-      <p>The project is open source, and you can verify the behavior described above in:</p>
+      <p>The complete source code for this project is publicly available and can be independently verified:</p>
       <ul>
-        <li><code>public/index.html</code> (UI + Local Storage usage)</li>
-        <li><code>public/digital/index.html</code> (digital UI + Local Storage usage)</li>
-        <li><code>public/sw.js</code> (service worker + caching)</li>
+        <li><code>public/index.html</code> — analog UI, clock logic, and Local Storage usage</li>
+        <li><code>public/digital/index.html</code> — digital UI, clock logic, and Local Storage usage</li>
+        <li><code>public/sw.js</code> — service worker and caching</li>
       </ul>
       <p>Repository: <a href="https://github.com/timoheimonen/clocksimulator" target="_blank"
           rel="noopener">github.com/timoheimonen/clocksimulator</a></p>
     </section>
 
     <section>
+      <h2>Changes to this policy</h2>
+      <p>This privacy policy may be updated occasionally to reflect changes in the site or legal requirements. When it
+        is, the effective date at the top of this page will be revised.</p>
+    </section>
+
+    <section>
       <h2>Contact</h2>
-      <p>If you have privacy questions, contact:</p>
+      <p>Data controller and privacy inquiries:</p>
       <ul>
-        <li>Timo Heimonen — <a href="mailto:timo.heimonen@proton.me">timo.heimonen@proton.me</a></li>
+        <li>Timo Heimonen (Finland) — <a href="mailto:timo.heimonen@proton.me">timo.heimonen@proton.me</a></li>
       </ul>
     </section>
   </main>
